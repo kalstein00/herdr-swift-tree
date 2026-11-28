@@ -11,6 +11,7 @@
     [string]$DelayControlDirectory,
     [string]$RelayObserverMachine,
     [switch]$ContentSearch,
+    [switch]$ContentLargeOutput,
     [switch]$ContentFilters,
     [switch]$ContentKeys,
     [switch]$ContentFocus,
@@ -122,6 +123,13 @@ if (!$terminalAddress) { throw 'No terminal is associated with the focused pane.
 & $app do layout.hide --id panel | Out-String | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not hide the Files panel.' }
 $bracketQuery = @('11+10+46', '11+41', '43','4f','4e','54','45','4e','54','db','50','52','4f','4f','46','dd')
+if ($ContentLargeOutput) {
+    Send-HerdrKeys @('11+10+46', '11+41', '42','55','4c','4b','50','52','4f','4f','46','0d')
+    Assert-HerdrText 'content-large-output' @(1130, 52, 460, 580) @('일부 결과', 'bulkproof') @('검색 실패') -Scale 2
+    Send-HerdrKeys @('11+41', '4d','41','4e','59','50','52','4f','4f','46','0d')
+    Assert-HerdrText 'content-many-records' @(1130, 52, 460, 580) @('일부 결과', 'Many-') @('검색 실패') -Scale 2
+    return
+}
 if ($ContentSearch) {
     Send-HerdrKeys $bracketQuery
     Assert-HerdrText 'content-search-results' @(1130, 52, 460, 580) @('SwiftTree', 'Alpha', 'same.txt', 'Bravo', 'same.txt')

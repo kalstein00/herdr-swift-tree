@@ -72,10 +72,12 @@ export class ContentSearchView {
     cx.notify();
     cx.spawn(async cx => {
       try {
-        const files = await searchContents(exec, root, query, this.includeHidden);
+        const { files, partial } = await searchContents(exec, root, query, this.includeHidden);
         if (revision !== this.revision) return;
         this.rows = files.flatMap(file => [{ file }, ...file.matches.map(match => ({ file, match }))]);
-        this.message = this.rows.length ? "" : "일치하는 결과가 없습니다";
+        this.message = partial
+          ? "검색 출력 한도 초과 · 일부 결과만 표시됩니다"
+          : this.rows.length ? "" : "일치하는 결과가 없습니다";
         if (this.rows.length) this.scroll.scroll_to_item(0, "top");
       } catch (error) {
         if (revision !== this.revision) return;
@@ -154,7 +156,8 @@ export class ContentSearchView {
           this.includeHidden = !this.includeHidden;
           this.search(cx);
         }).child(this.includeHidden ? "숨김 파일 포함 ✓" : "숨김 파일 포함"))
-      .when(this.message, panel => panel.child(div().px(8).text_color(colors.muted).child(this.message)))
+      .when(this.message, panel => panel.child(div().px(8).whitespace_normal()
+        .text_color(colors.muted).child(this.message)))
       .child(v_flex().id("content-result-focus").relative().flex_1().min_h(0).track_focus(this.listFocus)
         .on_key_down((event, cx) => {
           if (event.key !== "enter") return;
