@@ -269,6 +269,17 @@ Git 검증은 -GitScope를 사용한다. 합성 Git 저장소의 sub/nested에 P
 
 `-ContentDeep`은 별도 탐색 루트의 `ADeep.txt`와 `BDeep.md`를 사용한다. `ADeep.txt`는 첫 줄과 2,400개의 채움 줄로 처음 64 KiB를 지나도록 만든다. 마지막 채움 줄은 2,100,000개의 `q`를 넣어 긴 인접 줄을 검증한다. 그 아래에 `deep before`, 200자의 일반 텍스트가 앞에 붙은 `deepmatch TXTPROOF`, `deep after`를 세 줄에 둔다. `BDeep.md`에는 제목 `# Markdown source`, 앞뒤 문맥, `**deepmatch** MDPROOF`를 둔다. 표준 폭에서 결과를 빨리 교대로 열어 마지막 선택의 원문이 남는지 확인한 뒤 Files 패널을 최소 폭으로 줄인다. 원문 미리보기와 결과 목록의 캡처를 열어 줄 번호, Markdown 기호, 좁은 폭에서 잘려도 보이는 일치 구절을 확인한다.
 
+## SSH Linux 파일 내용 검색 검증
+
+실제 SSH Linux 머신에 `rg`를 설치하고 아래 자료를 세 개의 테스트 폴더에 준비한다. SSH space를 만들고 해당 터미널을 포커스한 채 `-ContentSsh`를 실행한다. `-OtherContentSpaceTerminal`에는 로컬의 `-ContentDeep` 자료를 연 터미널을, `-AlternateRoot`에는 원격의 합성 `alt` 폴더를 지정한다.
+
+- 원격 `main` 폴더는 `/tmp/swifttree-content-35-XXXXXX/main` 아래에 둔다. `Same.txt`에는 `remote same file`과 `scopeproof`가 있는 줄을 둔다. 로컬과 이름이 같은 `ADeep.txt`에는 64 KiB 이후에 `remote deep before`, `deepmatch REMOTETXT`, `remote deep after`를, `BDeep.md`에는 `# Remote Markdown`, `**deepmatch** REMOTEMD` 및 `remote after`를 둔다.
+- `Visible.txt`, `.Hidden.txt`, `.HiddenIgnored.txt`, `GitIgnored.txt`, `Ignored.txt`, `RgIgnored.txt`, `.git/Secret.txt`에는 `filterproof`를 둔다. Git 초기화 후 이름에 맞춘 무시 규칙, NUL이 있는 바이너리, 루트 밖 `Outside.txt`를 가리키는 디렉터리 심볼릭 링크도 준비한다. 다른 검색 루트 `alt`의 `Alternate.txt`에는 `scopeproof`와 `alternate`를 넣는다.
+- 지연 검증은 아래 파일 이름 검색 절차와 같은 호스트 키를 검증한 루프백 릴레이를 사용한다. 원격 `main/OldDelay.txt`와 로컬 `NewLocal.txt`에 각기 `delayproof`를 두고 릴레이 머신의 space에서 `-ContentSshDelay`를 실행한다. `-DelayControlDirectory`와 `-OtherContentSpaceTerminal`을 넘긴다. 원격 대기, 새 로컬 결과, 보류된 응답 전달 뒤 로컬 결과 유지, 원격 space 복귀를 확인한다.
+- 같은 원격 space 안에서 최신 검색이 유지되는지는 `-ContentSshSuperseded`로 확인한다. 격리 SSH 테스트 계정의 `rg` 앞에 테스트용 실행기를 두어, `main`의 `delayproof` 실행에만 `waiting`을 쓰고 `release`가 생길 때까지 보류한다. 보류가 풀리면 실제 `rg`를 같은 인자로 실행하고 종료 직전에 `finished`를 쓴다. 표식 세 개가 있는 원격 테스트 루트를 `-AlternateRoot`로 넘긴다. 스크립트는 앞선 표식을 지우고 새 `scopeproof` 결과가 열린 뒤 기존 요청을 풀어 준다. 실행 후 테스트용 실행기를 제거한다.
+
+격리된 원격 머신에서 `rg`를 실행할 수 없는 경우와 SSH 릴레이 연결이 끊긴 경우를 재현하고, 원격 일치 0건과 구별되는 머신명 및 원인 안내를 캡처한다. 테스트 중에 변경한 원격 실행 환경은 복원한다.
+
 ## SSH Linux 파일 이름 검색 검증
 
 NTFS 검증과 같은 Alpha 및 Bravo 동명 파일 구조를 SSH Linux에 만든다. 본문 표식은 REMOTE FIRST PREVIEW PROOF와 REMOTE SECOND PREVIEW PROOF다. Git 저장소에 ScopeRemote.txt, .git 내부의 ScopeGit.txt, .gitignore가 무시하는 ScopeIgnored.txt, 외부 디렉터리 심볼릭 링크 아래의 ScopeLink.txt를 둔다. 연결된 Linux space에서 터미널을 포커스하고 windows-file-search.ps1을 -Remote로 실행한다.

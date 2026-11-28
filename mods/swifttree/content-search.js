@@ -11,13 +11,15 @@ function characterOffset(text, byteOffset) {
 }
 
 export async function searchContents(exec, root, query, includeHidden) {
+  const glob = root.machine ? "--glob" : "--iglob";
   const args = [
     "--no-config", "--no-mmap", "--json", "--fixed-strings", "--ignore-case",
-    "--iglob", "!.git", "--iglob", "!**/.git/**",
+    glob, "!.git", glob, "!**/.git/**",
   ];
   if (includeHidden) args.push("--hidden");
   args.push("--regexp", query, "--", root.folder);
-  const { code, stdout, stderr } = await exec("rg", args);
+  const options = root.machine ? { on: root.machine } : undefined;
+  const { code, stdout, stderr } = await exec("rg", args, options);
   if (code === 1) return [];
   if (code !== 0) throw new Error(stderr?.trim() || "ripgrep could not complete the search.");
 
@@ -36,8 +38,10 @@ export async function searchContents(exec, root, query, includeHidden) {
     if (!path || text == null || !match) continue;
     let file = files.get(path);
     if (!file) {
-      const relative = path.slice(root.folder.replace(/[\\/]+$/, "").length + 1);
-      file = { path, relative, name: path.split(/[\\/]/).at(-1), matches: [] };
+      const trailing = root.machine ? /\/+$/ : /[\\/]+$/;
+      const separator = root.machine ? "/" : /[\\/]/;
+      const relative = path.slice(root.folder.replace(trailing, "").length + 1);
+      file = { path, relative, name: path.split(separator).at(-1), matches: [] };
       files.set(path, file);
     }
     file.matches.push({

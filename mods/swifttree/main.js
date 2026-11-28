@@ -450,7 +450,7 @@ export default class SwiftTree extends View {
         folder.listing = { status: "waiting" };
       }
     }
-    if (this.previewRequest) {
+    if (this.previewRequest?.machine === root.machine) {
       this.preview = this.lastPreview ?? { name: this.previewRequest.name, status: messages.waiting };
       this.previewRequest = null;
     }
@@ -637,10 +637,11 @@ export default class SwiftTree extends View {
             let startLine = 1;
             let expected = match.text;
             let displayedMatch = match;
-            if (lines[match.line - 1]?.replace(/\r$/, "") !== match.text && result.partial && !machine) {
+            if (lines[match.line - 1]?.replace(/\r$/, "") !== match.text && result.partial) {
               let column = Math.max(0, match.start - 512);
               if (/[\uDC00-\uDFFF]/.test(match.text[column] ?? "")) column--;
-              const context = await this.windowsPreview.readMatch(entry.path, match.line, column, result.version, current);
+              const context = await this.windowsPreview.readMatch(
+                { path: entry.path, line: match.line, column, version: result.version, machine, corePid: result.corePid }, current);
               if (!current()) return;
               if (context) {
                 lines = context.lines;

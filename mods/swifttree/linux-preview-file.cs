@@ -44,7 +44,7 @@ fi
     private readonly SHA256 checksum;
     private SwiftTreeLinuxPreviewConnection connection;
     private long position;
-    private long length;
+    private long length = -1;
 
     public SwiftTreeLinuxPreviewFile(SwiftTreeWindowsCoreBridge core, string machine, string path, string expected, bool prefixOnly)
     {

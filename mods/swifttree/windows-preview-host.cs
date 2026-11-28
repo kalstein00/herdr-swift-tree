@@ -248,7 +248,7 @@ internal sealed class SwiftTreePreviewHost : Form
                     case "read-match":
                         if (command.id <= 0 || command.line < 1 || command.line > Int32.MaxValue - 6 || command.column < 0 ||
                             String.IsNullOrEmpty(command.path) || String.IsNullOrEmpty(command.version) ||
-                            command.machine != null) return;
+                            (command.machine != null && String.IsNullOrEmpty(command.corePid))) return;
                         Task.Run(() => ReadMatchContext(command, send));
                         break;
                     case "open":
@@ -289,12 +289,13 @@ internal sealed class SwiftTreePreviewHost : Form
         object result = null;
         try
         {
-            using (var file = new SwiftTreePreviewFile(command.path))
+            using (var file = OpenFile(command, command.machine != null))
             {
                 if (file.Version != command.version) throw new IOException("Preview file changed.");
                 int startLine = Math.Max(1, command.line - 6);
                 var lines = SwiftTreePreviewText.ReadLines(file, startLine, command.line + 6, command.line, command.column);
-                file.VerifyCompletion(command.path);
+                if (command.machine == null) file.VerifyCompletion(command.path);
+                else VerifySource(command);
                 result = new { startLine = startLine, columns = SwiftTreePreviewText.ContextColumns, lines = lines };
             }
         }

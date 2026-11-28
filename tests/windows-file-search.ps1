@@ -17,6 +17,9 @@
     [switch]$ContentScope,
     [switch]$ContentSpaceRestore,
     [switch]$ContentDeep,
+    [switch]$ContentSsh,
+    [switch]$ContentSshDelay,
+    [switch]$ContentSshSuperseded,
     [string]$AlternateContentPane,
     [string]$OtherContentSpaceTerminal,
     [switch]$Measure
@@ -202,6 +205,136 @@ if ($ContentDeep) {
     } finally {
         & $app do layout.resize --id panel --px 368 | Out-Null
     }
+    return
+}
+if ($ContentSsh) {
+    if (!$OtherContentSpaceTerminal -or !$AlternateRoot -or $terminalAddress -notmatch '/') {
+        throw 'Specify the local fixture terminal and the alternate remote folder from the SSH fixture.'
+    }
+    $panel = @(1130, 52, 460, 480)
+    $preview = @(1130, 556, 460, 420)
+    $machine = $terminalAddress.Split('/')[0]
+    Send-HerdrKeys @('11+10+46','11+41','44','45','45','50','4d','41','54','43','48')
+    $mainRoot = $AlternateRoot -replace '/alt$', '/main'
+    Assert-HerdrText 'content-ssh-results' $panel @($machine, $mainRoot, 'ADeep.txt', '2403', 'REMOTETXT', 'BDeep.md', 'REMOTEMD')
+    Send-HerdrKeys @('28','0d')
+    Assert-HerdrText 'content-ssh-deep' $preview @('remote deep before', 'REMOTETXT', 'remote deep after') @('TXTPROOF')
+    Send-HerdrKeys @('click=1320,398')
+    Assert-HerdrText 'content-ssh-markdown' $preview @('Markdown', 'REMOTEMD', 'remote after')
+
+    Send-HerdrKeys @('11+10+46','11+41','46','49','4c','54','45','52','50','52','4f','4f','46')
+    $excluded = @('HiddenIgnored.txt','GitIgnored.txt','Ignored.txt','RgIgnored.txt','Secret.txt','Outside.txt','Binary.txt')
+    Assert-HerdrText 'content-ssh-filters' $panel @('Visible.txt') ($excluded + '.Hidden.txt')
+    Send-HerdrKeys @('click=1360,257')
+    Assert-HerdrText 'content-ssh-hidden' $panel @('.Hidden.txt','Visible.txt') $excluded
+
+    Send-HerdrKeys @('11+10+46','11+41','53','43','4f','50','45','50','52','4f','4f','46')
+    Assert-HerdrText 'content-ssh-original' $panel @('Same.txt')
+    Send-HerdrKeys @('28','0d')
+    Assert-HerdrText 'content-ssh-original-preview' $preview @('remote same file')
+    & $app do pane.focus --terminal $OtherContentSpaceTerminal | Out-Null
+    if ($LASTEXITCODE) { throw 'Could not focus local fixture.' }
+    Send-HerdrKeys @('11+10+46','11+41','44','45','45','50','4d','41','54','43','48')
+    Assert-HerdrText 'content-ssh-local-peer' $panel @('ADeep.txt','BDeep.md') @('REMOTETXT','REMOTEMD')
+    Send-HerdrKeys @('click=1320,421')
+    Assert-HerdrText 'content-ssh-local-peer-source' $preview @('Markdown source','markdown after') @('REMOTEMD')
+    & $app do pane.focus --terminal $terminalAddress | Out-Null
+    if ($LASTEXITCODE) { throw 'Could not restore SSH fixture.' }
+    Send-HerdrKeys @('11+10+46')
+    Assert-HerdrText 'content-ssh-restored' $panel @($machine,'Same.txt') @('ADeep.txt')
+    if ($AlternateRoot -notmatch '^/tmp/swifttree-content-35-[A-Za-z0-9]+/alt$') { throw 'Use the dedicated remote fixture path.' }
+    & hc send $terminalAddress "cd -- '$AlternateRoot'" | Out-Null
+    if ($LASTEXITCODE) { throw 'Could not change SSH fixture folder.' }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $cwd = (& hc get $terminalAddress --json | Out-String | ConvertFrom-Json).foreground.cwd
+        if ($cwd -eq $AlternateRoot) { break }
+        Start-Sleep -Milliseconds 150
+    } while ($clock.Elapsed.TotalSeconds -lt 8)
+    if ($cwd -ne $AlternateRoot) { throw "SSH fixture terminal stayed at $cwd." }
+    & $app do pane.focus --terminal $terminalAddress | Out-Null
+    Send-HerdrKeys @('11+10+46')
+    Assert-HerdrText 'content-ssh-pinned-after-cd' $panel @('Same.txt') @('Alternate.txt')
+    Send-HerdrKeys @('click=1300,330')
+    Assert-HerdrText 'content-ssh-preview-after-cd' $preview @('remote same file')
+    Send-HerdrKeys @('click=1350,218')
+    Assert-HerdrText 'content-ssh-repinned' $panel @('Alternate.txt', 'alternate') @('Same.txt')
+    Send-HerdrKeys @('click=1300,330')
+    Assert-HerdrText 'content-ssh-repinned-preview' $preview @('Alternate.txt','alternate') @('remote same file')
+    return
+}
+if ($ContentSshDelay) {
+    if (!$DelayControlDirectory -or !$OtherContentSpaceTerminal -or $terminalAddress -notmatch '/') {
+        throw 'Specify the dedicated SSH relay control directory and the local fixture terminal.'
+    }
+    $control = (Resolve-Path -LiteralPath $DelayControlDirectory).Path
+    $hold = Join-Path $control 'hold'
+    $held = Join-Path $control 'held'
+    $forwarded = Join-Path $control 'forwarded'
+    $panel = @(1130, 52, 460, 480)
+    $delayQuery = @('11+10+46','11+41','44','45','4c','41','59','50','52','4f','4f','46','0d')
+    Send-HerdrKeys @('11+10+46','11+41','53','43','4f','50','45','50','52','4f','4f','46')
+    Assert-HerdrText 'content-ssh-relay-ready' $panel @('Same.txt')
+    try {
+        Remove-Item -LiteralPath $held,$forwarded -ErrorAction SilentlyContinue
+        New-Item -ItemType File -Path $hold -Force | Out-Null
+        Send-HerdrKeys $delayQuery
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while (!(Test-Path -LiteralPath $held) -and $clock.Elapsed.TotalSeconds -lt 5) { Start-Sleep -Milliseconds 100 }
+        if (!(Test-Path -LiteralPath $held)) { throw 'SSH relay did not report a held response.' }
+        Assert-HerdrText 'content-ssh-relay-pending' $panel @('delayproof','검색 중') @('OldDelay.txt')
+        & $app do pane.focus --terminal $OtherContentSpaceTerminal | Out-Null
+        if ($LASTEXITCODE) { throw 'Could not focus local fixture.' }
+        Send-HerdrKeys $delayQuery
+        Assert-HerdrText 'content-ssh-relay-local-new' $panel @('NewLocal.txt') @('OldDelay.txt')
+    } finally {
+        Remove-Item -LiteralPath $hold -ErrorAction SilentlyContinue
+    }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while (!(Test-Path -LiteralPath $forwarded) -and $clock.Elapsed.TotalSeconds -lt 5) { Start-Sleep -Milliseconds 100 }
+    if (!(Test-Path -LiteralPath $forwarded)) { throw 'SSH relay did not forward the held response.' }
+    Assert-HerdrText 'content-ssh-relay-local-after-release' $panel @('NewLocal.txt') @('OldDelay.txt')
+    & $app do pane.focus --terminal $terminalAddress | Out-Null
+    if ($LASTEXITCODE) { throw 'Could not return to relay fixture.' }
+    Send-HerdrKeys @('11+10+46')
+    Assert-HerdrText 'content-ssh-relay-original-after-release' $panel @('OldDelay.txt') @('NewLocal.txt')
+    return
+}
+if ($ContentSshSuperseded) {
+    if ($terminalAddress -notmatch '/' -or $AlternateRoot -notmatch '^/tmp/swifttree-content-35-[A-Za-z0-9]+$') {
+        throw 'Specify the isolated SSH fixture and the remote delay control root.'
+    }
+    $machine = $terminalAddress.Split('/')[0]
+    $waiting = "$AlternateRoot/waiting"
+    $release = "$AlternateRoot/release"
+    $finished = "$AlternateRoot/finished"
+    $panel = @(1130, 52, 460, 480)
+    & hc exec --on $machine rm -f -- $waiting $release $finished | Out-Null
+    if ($LASTEXITCODE) { throw 'Could not reset the remote delay fixture.' }
+    try {
+        Send-HerdrKeys @('11+10+46','11+41','44','45','4c','41','59','50','52','4f','4f','46','0d')
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            & hc exec --on $machine test -f $waiting | Out-Null
+            if (!$LASTEXITCODE) { break }
+            Start-Sleep -Milliseconds 100
+        } while ($clock.Elapsed.TotalSeconds -lt 5)
+        if ($LASTEXITCODE) { throw 'Older remote search did not reach the fixture delay.' }
+        Assert-HerdrText 'content-ssh-superseded-pending' $panel @('delayproof','검색 중') @('OldDelay.txt')
+        Send-HerdrKeys @('11+41','53','43','4f','50','45','50','52','4f','4f','46','0d')
+        Assert-HerdrText 'content-ssh-superseded-new' $panel @('Same.txt') @('OldDelay.txt')
+    } finally {
+        & hc exec --on $machine touch -- $release | Out-Null
+    }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        & hc exec --on $machine test -f $finished | Out-Null
+        if (!$LASTEXITCODE) { break }
+        Start-Sleep -Milliseconds 100
+    } while ($clock.Elapsed.TotalSeconds -lt 5)
+    if ($LASTEXITCODE) { throw 'Older remote search did not finish after release.' }
+    Start-Sleep -Milliseconds 350
+    Assert-HerdrText 'content-ssh-superseded-after-release' $panel @('Same.txt') @('OldDelay.txt')
     return
 }
 if ($ContentScope) {

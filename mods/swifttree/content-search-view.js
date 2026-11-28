@@ -2,6 +2,24 @@ import { div } from "gpui-kit";
 import { Button, h_flex, Input, InputState, Scrollbar, v_flex, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
 import { exec } from "herdr";
 import { searchContents } from "./content-search.js";
+import { readLinuxMachineState } from "./linux-watch.js";
+
+async function searchFailure(root, error) {
+  const detail = error?.message || String(error);
+  const machine = root.machine;
+  if (machine && (detail.includes(machine + " is unreachable") ||
+      detail.includes("lost the line to " + machine + " during the call") ||
+      detail.includes("still connecting to " + machine))) {
+    return machine + " · SSH 연결 끊김";
+  }
+  if (/cannot (?:start|run) rg: (?:no such file or directory|program not found)/i.test(detail)) {
+    return (machine ?? "로컬") + " · ripgrep (rg)를 찾을 수 없습니다";
+  }
+  if (machine && await readLinuxMachineState(exec, machine) === "offline") {
+    return machine + " · SSH 연결 끊김";
+  }
+  return machine ? machine + " · 원격 ripgrep 검색 실패" : "로컬 ripgrep 검색 실패 · " + detail;
+}
 
 export class ContentSearchView {
   constructor(cx, spaceId, getRoot, open, changeRoot) {
@@ -45,8 +63,8 @@ export class ContentSearchView {
     }
     this.rows = [];
     this.selected = -1;
-    if (!query.trim() || !root?.folder || root.machine) {
-      this.message = !query.trim() ? "" : root?.machine ? "SSH 파일 내용 검색을 사용할 수 없습니다" : "탐색 루트를 선택하세요";
+    if (!query.trim() || !root?.folder) {
+      this.message = !query.trim() ? "" : "탐색 루트를 선택하세요";
       cx.notify();
       return;
     }
@@ -61,7 +79,9 @@ export class ContentSearchView {
         if (this.rows.length) this.scroll.scroll_to_item(0, "top");
       } catch (error) {
         if (revision !== this.revision) return;
-        this.message = "로컬 ripgrep 검색 실패 · " + (error.message || String(error));
+        const message = await searchFailure(root, error);
+        if (revision !== this.revision) return;
+        this.message = message;
       }
       cx.notify();
     });
