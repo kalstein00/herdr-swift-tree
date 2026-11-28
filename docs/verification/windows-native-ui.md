@@ -263,6 +263,10 @@ Git 검증은 -GitScope를 사용한다. 합성 Git 저장소의 sub/nested에 P
 
 설치 후보에서 기본 키와 충돌 프로필을 각각 확인한다. 빈 검색, 결과 없음, 검색 중, 로컬 `rg` 미설치 상태는 다른 화면으로 확인한다. 검증 프로필의 PATH에서만 `rg`를 제거해 미설치 상태를 재현할 수 있다.
 
+검색 루트와 복원은 같은 space에 두 다른 폴더의 터미널을 열고 별도 space에 필터 검증용 루트를 연 상태에서 `-ContentScope`로 검증한다. 첫 터미널의 `fixture` 폴더에 `Scope01.txt`부터 `Scope34.txt`와 `ScopeOriginal.txt`를 둔다. 모두 `scopeproof`를 포함하며 마지막 파일의 표식은 `originalfile`이다. 다른 pane의 시작 폴더는 두 번째 루트를 사용한다. `-AlternateRoot`의 `ScopeCd`는 그 pane에서 이동할 세 번째 폴더이고, `ScopeCdMatch.txt`에 `scopeproof cdfile`을 둔다. `-AlternateContentPane`과 `-OtherContentSpaceTerminal`에는 실제 터미널 주소를 넘긴다. 결과 끝으로 이동한 후 트리 전환, Files 다시 열기, space 전환을 각각 확인한다. 복귀한 캡처에서 선택과 주변 행을 검사하고, 다른 pane에서 원래 결과 열기, `cd`, **현재 폴더에서 검색** 순서로 원문·검색 루트·결과의 변화를 대조한다.
+
+`-ContentSpaceRestore`는 space 복원만 확인한다. 첫 터미널은 `Anchor.txt`가 있는 루트, `-OtherContentSpaceTerminal`은 `Visible.txt`가 있는 필터 검증용 루트로 설정한다. 두 결과를 차례로 보고 첫 space로 돌아왔을 때 `Anchor.txt`가 복원되는지 기준 후보와 설치 후보에서 같은 동작으로 검사한다.
+
 ## SSH Linux 파일 이름 검색 검증
 
 NTFS 검증과 같은 Alpha 및 Bravo 동명 파일 구조를 SSH Linux에 만든다. 본문 표식은 REMOTE FIRST PREVIEW PROOF와 REMOTE SECOND PREVIEW PROOF다. Git 저장소에 ScopeRemote.txt, .git 내부의 ScopeGit.txt, .gitignore가 무시하는 ScopeIgnored.txt, 외부 디렉터리 심볼릭 링크 아래의 ScopeLink.txt를 둔다. 연결된 Linux space에서 터미널을 포커스하고 windows-file-search.ps1을 -Remote로 실행한다.

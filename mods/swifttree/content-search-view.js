@@ -4,9 +4,11 @@ import { exec } from "herdr";
 import { searchContents } from "./content-search.js";
 
 export class ContentSearchView {
-  constructor(cx, getRoot, open) {
+  constructor(cx, spaceId, getRoot, open, changeRoot) {
+    this.listId = "swifttree-content-results-" + spaceId;
     this.getRoot = getRoot;
     this.open = open;
+    this.changeRoot = changeRoot;
     this.input = InputState.new({ placeholder: "파일 내용 입력…" });
     this.listFocus = cx.focus_handle();
     this.scroll = VirtualListScrollHandle.new();
@@ -20,9 +22,10 @@ export class ContentSearchView {
       this.rows = [];
       this.message = "";
       const revision = ++this.revision;
+      const root = this.searchRoot ?? this.getRoot();
       cx.notify();
       cx.timer.after(180, cx => {
-        if (revision === this.revision) this.search(cx);
+        if (revision === this.revision) this.search(cx, root);
       });
     });
     this.input.on("submit", (_event, cx) => this.search(cx));
@@ -33,11 +36,13 @@ export class ContentSearchView {
     return this.inputFocused ? "input" : null;
   }
 
-  search(cx) {
+  search(cx, root = this.searchRoot ?? this.getRoot()) {
     const revision = ++this.revision;
     const query = this.input.value();
-    const root = this.getRoot();
-    this.resultsRoot = root?.key;
+    if (query.trim() && root?.folder && this.searchRoot?.key !== root.key) {
+      this.changeRoot(this.searchRoot);
+      this.searchRoot = root;
+    }
     this.rows = [];
     this.selected = -1;
     if (!query.trim() || !root?.folder || root.machine) {
@@ -50,12 +55,12 @@ export class ContentSearchView {
     cx.spawn(async cx => {
       try {
         const files = await searchContents(exec, root, query, this.includeHidden);
-        if (revision !== this.revision || this.getRoot()?.key !== root.key) return;
+        if (revision !== this.revision) return;
         this.rows = files.flatMap(file => [{ file }, ...file.matches.map(match => ({ file, match }))]);
         this.message = this.rows.length ? "" : "일치하는 결과가 없습니다";
         if (this.rows.length) this.scroll.scroll_to_item(0, "top");
       } catch (error) {
-        if (revision !== this.revision || this.getRoot()?.key !== root.key) return;
+        if (revision !== this.revision) return;
         this.message = "로컬 ripgrep 검색 실패 · " + (error.message || String(error));
       }
       cx.notify();
@@ -76,10 +81,10 @@ export class ContentSearchView {
 
   activate(index, cx) {
     const row = this.rows[index];
-    if (!row?.match || this.resultsRoot !== this.getRoot()?.key) return;
+    if (!row?.match || !this.searchRoot) return;
     this.selected = index;
     this.listFocus.focus();
-    this.open(row.file, row.match, cx);
+    this.open(row.file, row.match, this.searchRoot, cx);
     cx.notify();
   }
 
@@ -99,7 +104,7 @@ export class ContentSearchView {
 
   render(colors) {
     const rows = this.rows;
-    const list = v_virtual_list("swifttree-content-results", rows.length, 27, index => String(index),
+    const list = v_virtual_list(this.listId, rows.length, 27, index => String(index),
       range => rows.slice(range.start, range.end)
         .map((row, index) => this.renderRow(row, range.start + index, colors)))
       .flex_1().min_h(0).track_scroll(this.scroll)
@@ -114,6 +119,13 @@ export class ContentSearchView {
       })
       .child(Input.new(this.input).w_full().h(34).px(8).rounded(5)
         .border_1().border_color(colors.input).text_color(colors.foreground))
+      .when(this.searchRoot, panel => panel
+        .child(div().px(8).whitespace_normal().text_size(12).text_color(colors.muted)
+          .child((this.searchRoot.machine ?? "로컬") + " · " + this.searchRoot.folder))
+        .child(Button.new("content-current-folder").h(26).px(7).rounded(4)
+          .border_1().border_color(colors.border).text_color(colors.foreground)
+          .disabled(!this.input.value().trim() || !this.getRoot()?.folder)
+          .on_click((_event, cx) => this.search(cx, this.getRoot())).child("현재 폴더에서 검색")))
       .child(Button.new("content-include-hidden").h(26).px(7).rounded(4)
         .border_1().border_color(colors.border).text_color(colors.foreground)
         .when(this.includeHidden, button => button.bg(colors.selected))
@@ -129,6 +141,6 @@ export class ContentSearchView {
           this.activate(this.selected, cx);
         })
         .child(list)
-        .child(Scrollbar.vertical("swifttree-content-results").absolute().inset_0()));
+        .child(Scrollbar.vertical(this.listId).absolute().inset_0()));
   }
 }

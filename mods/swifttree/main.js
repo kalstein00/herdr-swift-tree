@@ -118,15 +118,12 @@ export default class SwiftTree extends View {
     this.lastPreview = null;
     this.previewRequest = null;
     this.previewEditor = null;
+    this.contentSearchBySpace = new Map();
     if (!checking()) {
       this.directoryAccess = createDirectoryAccess(cx);
       this.windowsPreview = createWindowsPreview(cx);
       this.pathInput = InputState.new({ placeholder: "/path/to/folder" });
       this.pathInput.on("submit", (_event, cx) => this.submitRemotePath(this.scope, cx));
-      this.contentSearchIdentity = Math.random().toString(36);
-      this.contentSearch = new ContentSearchView(cx,
-        () => this.root && { folder: this.root.path, machine: this.root.machine, key: this.rootKey },
-        (file, match, cx) => this.openFile(file, cx, match));
       this.listenForCommands(cx);
     }
   }
@@ -136,12 +133,12 @@ export default class SwiftTree extends View {
       for (;;) {
         const command = await nextCommand();
         if (command === "focus") {
-          if (this.showingContentSearch) this.contentSearch.input.focus();
+          if (this.showingContentSearch && this.contentSearch) this.contentSearch.input.focus();
           else this.focus?.focus();
         }
         if (command === "search-content" && revealFiles()) setShared(contentSearchRequest, true);
         if (command === "search-filenames" && this.previewWarmup !== filesVisible()) {
-          const returnTarget = this.showingContentSearch ? this.contentSearch.focusTarget() : null;
+          const returnTarget = this.showingContentSearch ? this.contentSearch?.focusTarget() : null;
           setShared(filenameReturnTarget, returnTarget ? { target: returnTarget, identity: this.contentSearchIdentity } : null);
           run("mod.open", { name: "swifttree" });
         }
@@ -150,11 +147,14 @@ export default class SwiftTree extends View {
   }
 
   showContentSearch(cx, target = "input") {
+    const search = this.contentSearch;
+    if (!search) return;
     this.showingContentSearch = true;
     cx.notify();
     cx.timer.after(0, () => {
-      if (target === "results") this.contentSearch.listFocus.focus();
-      else this.contentSearch.input.focus();
+      if (search !== this.contentSearch || !this.showingContentSearch) return;
+      if (target === "results") search.listFocus.focus();
+      else search.input.focus();
     });
   }
 
@@ -168,6 +168,30 @@ export default class SwiftTree extends View {
   syncRoot(cx) {
     if (checking()) return;
     const space = activeSpace();
+    const spaceId = space?.id;
+    if (spaceId !== this.contentSpaceId) {
+      this.contentSpaceId = spaceId;
+      this.contentSearchIdentity = Math.random().toString(36);
+      this.contentSearch = this.contentSearchBySpace.get(spaceId);
+      if (spaceId && !this.contentSearch) {
+        cx.timer.after(0, cx => {
+          if (this.contentSpaceId !== spaceId || this.contentSearch) return;
+          this.contentSearch = new ContentSearchView(cx, spaceId,
+            () => this.contentSpaceId === spaceId && this.root
+              ? { folder: this.root.path, machine: this.root.machine, key: this.rootKey } : null,
+            (file, match, searchRoot, cx) => {
+              if (this.contentSpaceId === spaceId) this.openFile(file, cx, match, searchRoot);
+            }, previous => {
+              if (previous && this.contentSpaceId === spaceId && this.preview?.searchRoot === previous) {
+                this.clearPreview();
+              }
+            });
+          this.contentSearchBySpace.set(spaceId, this.contentSearch);
+          cx.notify();
+        });
+      }
+      if (!spaceId) this.showingContentSearch = false;
+    }
     const storageKey = choiceKey(space);
     if (storageKey !== (this.scope?.storageKey ?? null)) {
       this.scope = storageKey ? {
@@ -185,15 +209,12 @@ export default class SwiftTree extends View {
     if (this.rootKey === key) return;
 
     this.stopWindowsWatches();
-    this.windowsPreview.hide();
+    this.clearPreview();
     this.rootKey = key;
     this.root = null;
     this.selected = null;
     this.scrollEntry = null;
     this.recoveryAnchors = null;
-    this.preview = null;
-    this.lastPreview = null;
-    this.previewRequest = null;
     if (!folder) return;
 
     const pathSeparator = machine ? /\// : /[\\/]/;
@@ -581,23 +602,24 @@ export default class SwiftTree extends View {
     releaseEntry(entry);
   }
 
-  openFile(entry, cx, match = null) {
+  openFile(entry, cx, match = null, searchRoot = null) {
     if (!this.preview && !match) this.scrollEntry = entry;
     const root = this.root;
-    if (root.remote?.offline) {
+    const machine = searchRoot ? searchRoot.machine : root.machine;
+    if (!searchRoot && root.remote?.offline) {
       this.preview ??= { name: entry.name, status: messages.waiting };
       return;
     }
     this.windowsPreview.hide();
-    const request = { name: entry.name, path: entry.path, machine: root.machine, status: "Loading preview…" };
+    const request = { name: entry.name, path: entry.path, machine, searchRoot, status: "Loading preview…" };
     this.preview = request;
     this.previewRequest = request;
     this.previewEditor ??= EditorState.new({ readonly: true, line_numbers: false, folding: false, soft_wrap: true });
     cx.spawn(async cx => {
-      const result = await this.windowsPreview.read(entry.path, root.machine);
+      const result = await this.windowsPreview.read(entry.path, machine);
       const content = result?.text;
       const current = () => this.root === root && this.previewRequest === request;
-      if (current() && root.remote && content == null) await this.checkRemoteConnection(root, cx);
+      if (current() && !searchRoot && root.remote && content == null) await this.checkRemoteConnection(root, cx);
       if (!current()) return;
       this.previewRequest = null;
       if (content == null || content.includes("\0")) {
@@ -633,11 +655,15 @@ export default class SwiftTree extends View {
     });
   }
 
-  closePreview(cx) {
+  clearPreview() {
     this.windowsPreview.hide();
     this.previewRequest = null;
     this.preview = null;
     this.lastPreview = null;
+  }
+
+  closePreview(cx) {
+    this.clearPreview();
     this.focus.focus();
     cx.notify();
   }
@@ -872,10 +898,11 @@ export default class SwiftTree extends View {
             .when(this.showingContentSearch, button => button.bg(colors.selected))
             .text_color(colors.foreground).on_click((_event, cx) => this.showContentSearch(cx))
             .child("내용 검색")))
-        .child(div().flex_1().min_w(0).truncate().text_right().text_color(colors.muted).child(this.root?.name ?? "")))
+        .child(div().flex_1().min_w(0).truncate().text_right().text_color(colors.muted)
+          .child(this.showingContentSearch ? "" : this.root?.name ?? "")))
       .when(root?.remote?.offline || root?.watchUnavailable, panel => panel.child(div().px(14).py(5)
         .text_color(colors.muted).child(root.remote?.offline ? "연결 끊김 · 마지막으로 확인한 내용" : "Live updates unavailable")))
-      .child(this.showingContentSearch ? this.contentSearch.render(colors) : root ? v_flex().relative().flex_1().min_h(0).p(6)
+      .child(this.showingContentSearch && this.contentSearch ? this.contentSearch.render(colors) : root ? v_flex().relative().flex_1().min_h(0).p(6)
         .child(list)
         .child(Scrollbar.vertical("swifttree-rows").absolute().inset_0()) : this.renderChooser(this.scope, colors))
       .when(this.preview != null, panel => panel.child(this.renderPreview(colors)));

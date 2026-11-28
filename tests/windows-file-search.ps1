@@ -14,6 +14,10 @@
     [switch]$ContentFilters,
     [switch]$ContentKeys,
     [switch]$ContentFocus,
+    [switch]$ContentScope,
+    [switch]$ContentSpaceRestore,
+    [string]$AlternateContentPane,
+    [string]$OtherContentSpaceTerminal,
     [switch]$Measure
 )
 
@@ -113,13 +117,13 @@ $terminalAddress = ($activeTab.terminals | Where-Object pane -eq $before.focused
 if (!$terminalAddress) { throw 'No terminal is associated with the focused pane.' }
 & $app do layout.hide --id panel | Out-String | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not hide the Files panel.' }
+$bracketQuery = @('11+10+46', '11+41', '43','4f','4e','54','45','4e','54','db','50','52','4f','4f','46','dd')
 if ($ContentSearch) {
-    Send-HerdrKeys @('11+10+46', '11+41', '43', '4f', '4e', '54', '45', '4e', '54',
-        'db', '50', '52', '4f', '4f', '46', 'dd')
+    Send-HerdrKeys $bracketQuery
     Assert-HerdrText 'content-search-results' @(1130, 52, 460, 580) @('SwiftTree', 'Alpha', 'same.txt', 'Bravo', 'same.txt')
     Send-HerdrKeys @('28', '0d')
     Assert-HerdrText 'content-search-preview' @(1130, 550, 295, 220) @('same.txt', 'alpha first line', '2', 'ALPHA')
-    Send-HerdrKeys @('click=1300,330')
+    Send-HerdrKeys @('click=1300,421')
     Assert-HerdrText 'content-search-click-preview' @(1130, 550, 295, 220) @('same.txt', 'bravo start', 'BRAVO')
     Send-HerdrKeys @('11+50', '53','41','4d','45')
     Assert-HerdrText 'content-search-list-filename-overlay' @(410, 55, 780, 200) @('same.txt')
@@ -135,7 +139,7 @@ if ($ContentFilters) {
         'MatchGit.txt', 'Outside.txt', 'Binary.txt')
     Send-HerdrKeys @('11+10+46', '11+41', '46', '49', '4c', '54', '45', '52', '50', '52', '4f', '4f', '46', '0d')
     Assert-HerdrText 'content-search-default-filters' $crop @('Visible.txt') ($excluded + 'MatchHidden.txt')
-    Send-HerdrKeys @('click=1370,188')
+    Send-HerdrKeys @('click=1370,280')
     Assert-HerdrText 'content-search-hidden-filters' $crop @('MatchHidden.txt', 'Visible.txt') $excluded
     return
 }
@@ -148,7 +152,7 @@ if ($ContentKeys) {
     return
 }
 if ($ContentFocus) {
-    Send-HerdrKeys @('11+10+46', '11+41', '50','52','4f','4f','46')
+    Send-HerdrKeys $bracketQuery
     $filesCrop = @(1130, 52, 460, 390)
     Assert-HerdrText 'content-focus-start' $filesCrop @('Alpha', 'same.txt', 'Bravo', 'same.txt')
     Send-HerdrKeys @('11+50', '53','41','4d','45')
@@ -157,6 +161,70 @@ if ($ContentFocus) {
     Start-Sleep -Milliseconds 200
     Send-HerdrKeys @('11+41', '41','4e','43','48','4f','52','50','52','4f','4f','46')
     Assert-HerdrText 'content-filename-cancel-focus' $filesCrop @('Anchor.txt', '120') @('same.txt')
+    return
+}
+if ($ContentSpaceRestore) {
+    if (!$OtherContentSpaceTerminal) { throw 'Specify the isolated terminal in another space.' }
+    $panel = @(1130, 52, 460, 480)
+    Send-HerdrKeys @('11+10+46','11+41','41','4e','43','48','4f','52','50','52','4f','4f','46')
+    Assert-HerdrText 'content-space-initial' $panel @('Anchor.txt') @('Visible.txt')
+    & $app do pane.focus --terminal $OtherContentSpaceTerminal | Out-Null
+    if ($LASTEXITCODE) { throw 'Could not focus the other space.' }
+    Send-HerdrKeys @('11+10+46','11+41','46','49','4c','54','45','52','50','52','4f','4f','46')
+    Assert-HerdrText 'content-space-second' $panel @('Visible.txt') @('Anchor.txt')
+    & $app do pane.focus --terminal $terminalAddress | Out-Null
+    if ($LASTEXITCODE) { throw 'Could not return to the initial space.' }
+    Send-HerdrKeys @('11+10+46')
+    Assert-HerdrText 'content-space-restored' $panel @('Anchor.txt') @('Visible.txt')
+    return
+}
+if ($ContentScope) {
+    if (!$AlternateContentPane -or !$OtherContentSpaceTerminal -or !$AlternateRoot) {
+        throw 'Specify both isolated fixture terminals and the cd target.'
+    }
+    $panel = @(1130, 52, 460, 920)
+    $original = @('scopeproof', 'fixture', 'Scope34.txt', 'originalfile')
+    Send-HerdrKeys @('11+10+46', '11+41', '53','43','4f','50','45','50','52','4f','4f','46')
+    Assert-HerdrText 'content-scope-initial' $panel @('scopeproof', 'fixture', 'Scope01.txt')
+    Send-HerdrKeys @('26')
+    Assert-HerdrText 'content-scope-scrolled' $panel $original @('Scope01.txt')
+    Send-HerdrKeys @('click=1259,86')
+    Assert-HerdrText 'content-scope-tree-visible' $panel @('Alpha', 'Bravo') @('scopeproof')
+    Send-HerdrKeys @('click=1330,86')
+    Assert-HerdrText 'content-scope-after-tree' $panel $original @('Scope01.txt')
+    & $app do layout.hide --id panel | Out-Null
+    if ($LASTEXITCODE) { throw 'Could not hide Files.' }
+    Assert-HerdrText 'content-scope-files-hidden' @(1130, 0, 460, 450) @('Files') @('scopeproof')
+    Send-HerdrKeys @('11+10+46')
+    Assert-HerdrText 'content-scope-after-reopen' $panel $original @('Scope01.txt')
+    & $app do pane.focus --terminal $OtherContentSpaceTerminal | Out-Null
+    if ($LASTEXITCODE) { throw 'Could not focus the other space.' }
+    Send-HerdrKeys @('11+10+46', '11+41', '46','49','4c','54','45','52','50','52','4f','4f','46')
+    Assert-HerdrText 'content-scope-other-space' $panel @('Visible.txt') @('originalfile')
+    & $app do pane.focus --terminal $AlternateContentPane | Out-Null
+    if ($LASTEXITCODE) { throw 'Could not focus the alternate pane.' }
+    Send-HerdrKeys @('11+10+46')
+    Assert-HerdrText 'content-scope-restored' $panel $original @('Scope01.txt', 'Visible.txt')
+    Send-HerdrKeys @('click=1313,951')
+    Assert-HerdrText 'content-scope-preview-original' @(1130, 556, 460, 214) @('originalfile')
+    $escaped = (Resolve-Path -LiteralPath $AlternateRoot).Path.Replace("'", "''")
+    & hc send $AlternateContentPane "Set-Location -LiteralPath '$escaped'" | Out-Null
+    if ($LASTEXITCODE) { throw 'Could not change fixture terminal folder.' }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $cwd = (& hc get $AlternateContentPane --json | Out-String | ConvertFrom-Json).foreground.cwd
+        if ($cwd -eq $AlternateRoot) { break }
+        Start-Sleep -Milliseconds 150
+    } while ($clock.Elapsed.TotalSeconds -lt 6)
+    if ($cwd -ne $AlternateRoot) { throw "Fixture terminal stayed at $cwd." }
+    & $app do pane.focus --terminal $AlternateContentPane | Out-Null
+    if ($LASTEXITCODE) { throw 'Could not return to the alternate pane.' }
+    Send-HerdrKeys @('11+10+46')
+    Assert-HerdrText 'content-scope-after-cd' $panel @('scopeproof', 'fixture') @('ScopeCdMatch.txt')
+    Send-HerdrKeys @('click=1313,951')
+    Assert-HerdrText 'content-scope-preview-after-cd' @(1130, 556, 460, 214) @('originalfile')
+    Send-HerdrKeys @('click=1360,243')
+    Assert-HerdrText 'content-scope-repinned' $panel @('scopeproof', 'ScopeCd', 'ScopeCdMatch.txt', 'cdfile') @('originalfile')
     return
 }
 if ($Measure) {
