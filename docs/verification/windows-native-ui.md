@@ -269,6 +269,8 @@ Git 검증은 -GitScope를 사용한다. 합성 Git 저장소의 sub/nested에 P
 
 `-ContentDeep`은 별도 탐색 루트의 `ADeep.txt`와 `BDeep.md`를 사용한다. `ADeep.txt`는 첫 줄과 2,400개의 채움 줄로 처음 64 KiB를 지나도록 만든다. 마지막 채움 줄은 2,100,000개의 `q`를 넣어 긴 인접 줄을 검증한다. 그 아래에 `deep before`, 200자의 일반 텍스트가 앞에 붙은 `deepmatch TXTPROOF`, `deep after`를 세 줄에 둔다. `BDeep.md`에는 제목 `# Markdown source`, 앞뒤 문맥, `**deepmatch** MDPROOF`를 둔다. 표준 폭에서 결과를 빨리 교대로 열어 마지막 선택의 원문이 남는지 확인한 뒤 Files 패널을 최소 폭으로 줄인다. 원문 미리보기와 결과 목록의 캡처를 열어 줄 번호, Markdown 기호, 좁은 폭에서 잘려도 보이는 일치 구절을 확인한다.
 
+`-ContentLargeOutput`은 별도 로컬 탐색 루트에서 실행한다. 20개 텍스트 파일에 각각 `bulkproof`와 약 4,000자의 채움을 포함한 200줄을 둔다. 같은 루트의 다른 텍스트 파일 20개에 각각 `manyproof`라는 짧은 줄을 400개 둔다. 첫 검색은 Herdr의 출력 바이트 한도를, 둘째 검색은 SwiftTree의 레코드 처리 한도를 넘긴다. 두 화면에 일부 결과 안내와 일치 결과가 함께 보이는지 확인한다.
+
 ## SSH Linux 파일 내용 검색 검증
 
 실제 SSH Linux 머신에 `rg`를 설치하고 아래 자료를 세 개의 테스트 폴더에 준비한다. SSH space를 만들고 해당 터미널을 포커스한 채 `-ContentSsh`를 실행한다. `-OtherContentSpaceTerminal`에는 로컬의 `-ContentDeep` 자료를 연 터미널을, `-AlternateRoot`에는 원격의 합성 `alt` 폴더를 지정한다.
