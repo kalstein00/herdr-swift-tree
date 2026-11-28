@@ -1,12 +1,14 @@
 import { div } from "gpui-kit";
 import { h_flex, Input, InputState, v_flex } from "gpui-base";
-import { appHome, closeOverlay, exec, layout, run, setShared, theme } from "herdr";
+import { appHome, closeOverlay, exec, layout, run, setShared, shared, theme } from "herdr";
 import { createDirectoryAccess } from "./directory-access.js";
 import { collectFiles, linuxGitSearchScope, matchingFiles, windowsGitSearchScope } from "./file-search.js";
 import { readLinuxDirectory } from "./linux-directory.js";
 import { readWindowsDirectory, windowsHelperPath } from "./windows-directory.js";
 
 export const searchSelectionKey = "swifttree-file-search-selection";
+export const contentSearchRequest = "swifttree-content-search-request";
+export const filenameReturnTarget = "swifttree-filename-return-target";
 const visibleRows = 9;
 
 function filesPath(node) {
@@ -18,9 +20,29 @@ function filesPath(node) {
   return null;
 }
 
+export function filesVisible() {
+  const path = filesPath(layout());
+  return Boolean(path?.every((node, index) => !node.hidden &&
+    (node.type !== "stack" || node.active === path[index + 1].id)));
+}
+
+export function revealFiles() {
+  const path = filesPath(layout());
+  if (!path) return false;
+  for (const [index, node] of path.entries()) {
+    if (node.hidden) run("layout.show", { id: node.id });
+    if (node.type === "stack" && node.active !== path[index + 1].id) {
+      run("layout.select", { stack: node.id, child: path[index + 1].id });
+    }
+  }
+  return true;
+}
+
 export class FileSearchView {
   constructor(id, resolveRoot, cx) {
     this.id = id;
+    this.returnTarget = shared(filenameReturnTarget);
+    if (this.returnTarget) setShared(filenameReturnTarget, null);
     this.resolveRoot = resolveRoot;
     this.input = InputState.new({ placeholder: "파일 이름 입력…" });
     this.focus = cx.focus_handle();
@@ -53,6 +75,10 @@ export class FileSearchView {
     this.closed = true;
     this.root = null;
     this.access?.close();
+  }
+
+  restoreFocus() {
+    if (!this.opening && this.returnTarget) setShared(contentSearchRequest, this.returnTarget);
   }
 
   sync(cx) {
@@ -102,16 +128,9 @@ export class FileSearchView {
 
   open(file, root = this.root) {
     if (!file || !root || this.opening || root !== this.root || this.resolveRoot()?.key !== root.key) return;
-    const path = filesPath(layout());
-    if (!path) return;
+    if (!revealFiles()) return;
     this.opening = true;
     const selection = { root: root.key, ...file };
-    for (const [index, node] of path.entries()) {
-      if (node.hidden) run("layout.show", { id: node.id });
-      if (node.type === "stack" && node.active !== path[index + 1].id) {
-        run("layout.select", { stack: node.id, child: path[index + 1].id });
-      }
-    }
     if (this.resolveRoot()?.key === selection.root) setShared(searchSelectionKey, selection);
     this.close();
     closeOverlay(this.id);

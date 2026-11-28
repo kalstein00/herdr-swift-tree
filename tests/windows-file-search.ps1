@@ -10,6 +10,10 @@
     [string]$SwitchToSpace,
     [string]$DelayControlDirectory,
     [string]$RelayObserverMachine,
+    [switch]$ContentSearch,
+    [switch]$ContentFilters,
+    [switch]$ContentKeys,
+    [switch]$ContentFocus,
     [switch]$Measure
 )
 
@@ -109,6 +113,52 @@ $terminalAddress = ($activeTab.terminals | Where-Object pane -eq $before.focused
 if (!$terminalAddress) { throw 'No terminal is associated with the focused pane.' }
 & $app do layout.hide --id panel | Out-String | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not hide the Files panel.' }
+if ($ContentSearch) {
+    Send-HerdrKeys @('11+10+46', '11+41', '43', '4f', '4e', '54', '45', '4e', '54',
+        'db', '50', '52', '4f', '4f', '46', 'dd')
+    Assert-HerdrText 'content-search-results' @(1130, 52, 460, 580) @('SwiftTree', 'Alpha', 'same.txt', 'Bravo', 'same.txt')
+    Send-HerdrKeys @('28', '0d')
+    Assert-HerdrText 'content-search-preview' @(1130, 550, 295, 220) @('same.txt', 'alpha first line', '2', 'ALPHA')
+    Send-HerdrKeys @('click=1300,330')
+    Assert-HerdrText 'content-search-click-preview' @(1130, 550, 295, 220) @('same.txt', 'bravo start', 'BRAVO')
+    Send-HerdrKeys @('11+50', '53','41','4d','45')
+    Assert-HerdrText 'content-search-list-filename-overlay' @(410, 55, 780, 200) @('same.txt')
+    Send-HerdrKeys @('1b')
+    Start-Sleep -Milliseconds 200
+    Send-HerdrKeys @('28', '0d')
+    Assert-HerdrText 'content-search-next-match' @(1130, 550, 295, 420) @('same.txt', 'context line 35', 'bravo end')
+    return
+}
+if ($ContentFilters) {
+    $crop = @(1130, 52, 460, 580)
+    $excluded = @('MatchHiddenIgnored.txt', 'GitIgnored.txt', 'Ignored.txt', 'RgIgnored.txt',
+        'MatchGit.txt', 'Outside.txt', 'Binary.txt')
+    Send-HerdrKeys @('11+10+46', '11+41', '46', '49', '4c', '54', '45', '52', '50', '52', '4f', '4f', '46', '0d')
+    Assert-HerdrText 'content-search-default-filters' $crop @('Visible.txt') ($excluded + 'MatchHidden.txt')
+    Send-HerdrKeys @('click=1370,188')
+    Assert-HerdrText 'content-search-hidden-filters' $crop @('MatchHidden.txt', 'Visible.txt') $excluded
+    return
+}
+if ($ContentKeys) {
+    Send-HerdrKeys @('11+10+47', '11+41', '54', '45', '52', '4d', '50', '52', '4f', '4f', '46')
+    Assert-HerdrText 'content-search-terminal-key' @(1000, 100, 590, 100) @('termproof')
+    Send-HerdrKeys @('1b', '11+50', '56', '49', '53', '49', '42', '4c', '45')
+    Assert-HerdrText 'content-search-filename-key' @(410, 55, 780, 200) @('Visible.txt')
+    Send-HerdrKeys @('1b')
+    return
+}
+if ($ContentFocus) {
+    Send-HerdrKeys @('11+10+46', '11+41', '50','52','4f','4f','46')
+    $filesCrop = @(1130, 52, 460, 390)
+    Assert-HerdrText 'content-focus-start' $filesCrop @('Alpha', 'same.txt', 'Bravo', 'same.txt')
+    Send-HerdrKeys @('11+50', '53','41','4d','45')
+    Assert-HerdrText 'content-filename-overlay' @(410, 55, 780, 200) @('same.txt')
+    Send-HerdrKeys @('1b')
+    Start-Sleep -Milliseconds 200
+    Send-HerdrKeys @('11+41', '41','4e','43','48','4f','52','50','52','4f','4f','46')
+    Assert-HerdrText 'content-filename-cancel-focus' $filesCrop @('Anchor.txt', '120') @('same.txt')
+    return
+}
 if ($Measure) {
     function Convert-Keys([string]$Text) {
         $Text.ToUpperInvariant().ToCharArray() | ForEach-Object { '{0:x2}' -f [int]$_ }

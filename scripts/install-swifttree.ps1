@@ -76,7 +76,8 @@ try {
     [IO.Directory]::CreateDirectory($stagedMod) | Out-Null
     foreach ($name in @('main.js', 'mod.json', 'windows-directory.js', 'linux-directory.js',
             'windows-watch.js', 'windows-watch-connection.js', 'linux-watch.js', 'tree-folders.js', 'tree-rows.js',
-            'directory-access.js', 'windows-preview.js', 'file-search.js', 'file-search-view.js')) {
+            'directory-access.js', 'windows-preview.js', 'file-search.js', 'file-search-view.js',
+            'content-search.js', 'content-search-view.js')) {
         Copy-Item -LiteralPath (Join-Path $source $name) -Destination $stagedMod
     }
     & (Join-Path $PSScriptRoot 'build-swifttree-windows.ps1') -OutputPath (Join-Path $stagedMod 'swifttree-windows.exe')
@@ -91,13 +92,50 @@ try {
         $keys | Add-Member -NotePropertyName 'layout:swifttree' -NotePropertyValue ([pscustomobject]@{})
     }
     $swiftTreeKeys = $keys.'layout:swifttree'
+    $keysChanged = $false
+    $filenameCommand = 'swifttree.search-filenames'
     if (!$swiftTreeKeys.PSObject.Properties['ctrl-p']) {
-        $swiftTreeKeys | Add-Member -NotePropertyName 'ctrl-p' -NotePropertyValue 'mod.open:swifttree'
-        [IO.File]::WriteAllText($stagedKeys, ($keys | ConvertTo-Json -Depth 100), [Text.UTF8Encoding]::new($false))
+        $swiftTreeKeys | Add-Member -NotePropertyName 'ctrl-p' -NotePropertyValue $filenameCommand
+        $keysChanged = $true
+    } elseif ($swiftTreeKeys.'ctrl-p' -eq 'mod.open:swifttree') {
+        $swiftTreeKeys.'ctrl-p' = $filenameCommand
+        $keysChanged = $true
     }
-    if ($swiftTreeKeys.'ctrl-p' -ne 'mod.open:swifttree' -or
+    if ($swiftTreeKeys.'ctrl-p' -ne $filenameCommand -or
         ($keys.terminal -and $keys.terminal.PSObject.Properties['ctrl-p'])) {
         Write-Warning 'An existing Ctrl+P binding can take precedence over SwiftTree file search. Review the terminal and layout:swifttree sections in keys.json.'
+    }
+    $contentCommand = 'swifttree.search-content'
+    $terminalSearch = 'terminal.search'
+    $terminalKeys = $keys.terminal
+    $globalKeys = $keys.global
+    $contentKey = $swiftTreeKeys.PSObject.Properties['ctrl-shift-f']
+    $globalContentKey = if ($globalKeys) { $globalKeys.PSObject.Properties['ctrl-shift-f'] }
+    $terminalFindKey = if ($terminalKeys) { $terminalKeys.PSObject.Properties['ctrl-shift-f'] }
+    $newTerminalFindKey = if ($terminalKeys) { $terminalKeys.PSObject.Properties['ctrl-shift-g'] }
+    $newTerminalFindConflict = ($globalKeys -and $globalKeys.PSObject.Properties['ctrl-shift-g']) -or
+        $swiftTreeKeys.PSObject.Properties['ctrl-shift-g']
+    if (($contentKey -and $contentKey.Value -ne $contentCommand) -or
+        ($globalContentKey -and $globalContentKey.Value -ne $contentCommand) -or
+        ($terminalFindKey -and ($terminalFindKey.Value -ne $terminalSearch -or
+            ($newTerminalFindKey -and $newTerminalFindKey.Value -ne $terminalSearch) -or
+            (!$newTerminalFindKey -and $newTerminalFindConflict)))) {
+        Write-Warning 'Custom Ctrl+Shift+F or Ctrl+Shift+G binding conflicts with SwiftTree content search. Review keys.json.'
+    } else {
+        if ($terminalFindKey) {
+            if (!$newTerminalFindKey) {
+                $terminalKeys | Add-Member -NotePropertyName 'ctrl-shift-g' -NotePropertyValue $terminalSearch
+            }
+            $terminalKeys.PSObject.Properties.Remove('ctrl-shift-f')
+            $keysChanged = $true
+        }
+        if (!$contentKey) {
+            $swiftTreeKeys | Add-Member -NotePropertyName 'ctrl-shift-f' -NotePropertyValue $contentCommand
+            $keysChanged = $true
+        }
+    }
+    if ($keysChanged) {
+        [IO.File]::WriteAllText($stagedKeys, ($keys | ConvertTo-Json -Depth 100), [Text.UTF8Encoding]::new($false))
     }
     if (!(Find-LayoutNode $layout 'swifttree-preview-warmup')) {
         $layout.children = @(@{

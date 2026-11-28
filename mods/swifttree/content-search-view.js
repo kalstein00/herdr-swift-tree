@@ -1,0 +1,134 @@
+import { div } from "gpui-kit";
+import { Button, h_flex, Input, InputState, Scrollbar, v_flex, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
+import { exec } from "herdr";
+import { searchContents } from "./content-search.js";
+
+export class ContentSearchView {
+  constructor(cx, getRoot, open) {
+    this.getRoot = getRoot;
+    this.open = open;
+    this.input = InputState.new({ placeholder: "파일 내용 입력…" });
+    this.listFocus = cx.focus_handle();
+    this.scroll = VirtualListScrollHandle.new();
+    this.rows = [];
+    this.selected = -1;
+    this.revision = 0;
+    this.input.on("focus", () => { this.inputFocused = true; });
+    this.input.on("blur", () => { this.inputFocused = false; });
+    this.input.on("change", (_event, cx) => {
+      this.selected = -1;
+      this.rows = [];
+      this.message = "";
+      const revision = ++this.revision;
+      cx.notify();
+      cx.timer.after(180, cx => {
+        if (revision === this.revision) this.search(cx);
+      });
+    });
+    this.input.on("submit", (_event, cx) => this.search(cx));
+  }
+
+  focusTarget() {
+    if (this.listFocus.is_focused()) return "results";
+    return this.inputFocused ? "input" : null;
+  }
+
+  search(cx) {
+    const revision = ++this.revision;
+    const query = this.input.value();
+    const root = this.getRoot();
+    this.resultsRoot = root?.key;
+    this.rows = [];
+    this.selected = -1;
+    if (!query.trim() || !root?.folder || root.machine) {
+      this.message = !query.trim() ? "" : root?.machine ? "SSH 파일 내용 검색을 사용할 수 없습니다" : "탐색 루트를 선택하세요";
+      cx.notify();
+      return;
+    }
+    this.message = "파일 내용 검색 중…";
+    cx.notify();
+    cx.spawn(async cx => {
+      try {
+        const files = await searchContents(exec, root, query, this.includeHidden);
+        if (revision !== this.revision || this.getRoot()?.key !== root.key) return;
+        this.rows = files.flatMap(file => [{ file }, ...file.matches.map(match => ({ file, match }))]);
+        this.message = this.rows.length ? "" : "일치하는 결과가 없습니다";
+        if (this.rows.length) this.scroll.scroll_to_item(0, "top");
+      } catch (error) {
+        if (revision !== this.revision || this.getRoot()?.key !== root.key) return;
+        this.message = "로컬 ripgrep 검색 실패 · " + (error.message || String(error));
+      }
+      cx.notify();
+    });
+  }
+
+  move(step, cx) {
+    for (let index = this.selected < 0 && step < 0 ? this.rows.length - 1 : this.selected + step;
+      index >= 0 && index < this.rows.length; index += step) {
+      if (!this.rows[index].match) continue;
+      this.selected = index;
+      this.listFocus.focus();
+      this.scroll.scroll_to_item(index, "center");
+      cx.notify();
+      return;
+    }
+  }
+
+  activate(index, cx) {
+    const row = this.rows[index];
+    if (!row?.match || this.resultsRoot !== this.getRoot()?.key) return;
+    this.selected = index;
+    this.listFocus.focus();
+    this.open(row.file, row.match, cx);
+    cx.notify();
+  }
+
+  renderRow(row, index, colors) {
+    const { file, match } = row;
+    const element = h_flex().id("content-row-" + index).h(27).w_full().px(8).gap(7).items_center();
+    if (!match) return element.font_medium().text_color(colors.foreground)
+      .child(div().truncate().child(file.relative));
+    return element.cursor_pointer().rounded(4).hover(style => style.bg(colors.hover))
+      .when(index === this.selected, style => style.bg(colors.selected))
+      .child(div().flex_none().text_color(colors.muted).child(String(match.line)))
+      .child(h_flex().min_w(0).overflow_hidden().items_center()
+        .child(div().truncate().text_color(colors.muted).child(match.text.slice(Math.max(0, match.start - 18), match.start)))
+        .child(div().flex_none().font_semibold().text_color(colors.accent).child(match.text.slice(match.start, match.end)))
+        .child(div().truncate().text_color(colors.foreground).child(match.text.slice(match.end))));
+  }
+
+  render(colors) {
+    const rows = this.rows;
+    const list = v_virtual_list("swifttree-content-results", rows.length, 27, index => String(index),
+      range => rows.slice(range.start, range.end)
+        .map((row, index) => this.renderRow(row, range.start + index, colors)))
+      .flex_1().min_h(0).track_scroll(this.scroll)
+      .on_item_click((key, cx) => {
+        if (rows === this.rows) this.activate(Number(key), cx);
+      });
+    return v_flex().id("swifttree-content-search").flex_1().min_h(0).p(8).gap(5)
+      .on_key_down((event, cx) => {
+        if (event.key !== "up" && event.key !== "down") return;
+        cx.stop_propagation();
+        this.move(event.key === "up" ? -1 : 1, cx);
+      })
+      .child(Input.new(this.input).w_full().h(34).px(8).rounded(5)
+        .border_1().border_color(colors.input).text_color(colors.foreground))
+      .child(Button.new("content-include-hidden").h(26).px(7).rounded(4)
+        .border_1().border_color(colors.border).text_color(colors.foreground)
+        .when(this.includeHidden, button => button.bg(colors.selected))
+        .on_click((_event, cx) => {
+          this.includeHidden = !this.includeHidden;
+          this.search(cx);
+        }).child(this.includeHidden ? "숨김 파일 포함 ✓" : "숨김 파일 포함"))
+      .when(this.message, panel => panel.child(div().px(8).text_color(colors.muted).child(this.message)))
+      .child(v_flex().id("content-result-focus").relative().flex_1().min_h(0).track_focus(this.listFocus)
+        .on_key_down((event, cx) => {
+          if (event.key !== "enter") return;
+          cx.stop_propagation();
+          this.activate(this.selected, cx);
+        })
+        .child(list)
+        .child(Scrollbar.vertical("swifttree-content-results").absolute().inset_0()));
+  }
+}

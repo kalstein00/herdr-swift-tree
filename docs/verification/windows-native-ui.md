@@ -255,6 +255,14 @@ SwiftTree를 설치한 뒤 원래 루트의 터미널을 포커스하고, PowerS
 
 Git 검증은 -GitScope를 사용한다. 합성 Git 저장소의 sub/nested에 PolicyKeep.txt(본문 GIT KEEP PREVIEW PROOF), PolicyIgnored.txt, PolicyNested.txt를 둔다. 루트와 nested의 .gitignore로 각각 무시 대상을 지정한다. 루트에는 PolicyOutside.txt를 둔다. 저장소 루트에서 -GitScope -GitRepositoryRoot, sub에서는 -GitScope를 실행해 상대 범위와 미리보기 본문을 확인한다.
 
+## Windows 파일 내용 검색 검증
+
+1600×1025 격리 창에서 Windows가 `rg`를 실행할 수 있는 상태로 시작한다. 탐색 루트에 `Alpha/same.txt`(2행 `CONTENT[PROOF] ALPHA`, 1행 `alpha first line`)와 `Bravo/same.txt`(1행 `bravo start`, 3행 `CONTENT[PROOF] BRAVO`, 36행 `CONTENT[PROOF] DELTA`)를 둔다. `Anchor.txt`의 120행에는 `x=ANCHORPROOF;`를 둔다. 터미널을 포커스한 뒤 기존 검색 검증 스크립트에 검증 창 PID와 캡처 폴더를 넘기고 `-ContentSearch`와 `-ContentFocus`를 각각 실행한다. 클릭과 키보드로 서로 다른 파일·줄을 열고, Ctrl+P를 Esc로 취소한 뒤 파일 내용 입력에 타이핑이 계속되는지 확인한다.
+
+`-ContentFilters`와 `-ContentKeys`에는 별도의 Git 탐색 루트를 사용한다. `Visible.txt`, `.MatchHidden.txt`, `.MatchHiddenIgnored.txt`, `GitIgnored.txt`, `Ignored.txt`, `RgIgnored.txt`, `.git/MatchGit.txt`에 `filterproof`를 둔다. 이름에 맞춰 `.gitignore`, `.ignore`, `.rgignore`에서 제외하며 숨김 무시 파일은 `.ignore`에 추가한다. 같은 본문이 들어 있는 루트 밖 `Outside.txt`를 디렉터리 junction으로 연결한다. `Binary.txt`에는 일치 줄을 먼저 두고 충분한 텍스트 뒤에 NUL을 넣어, ripgrep이 나중에 바이너리로 판정하는 경우까지 확인한다. 검색 옵션의 전후와 Ctrl+Shift+G·Ctrl+P의 입력 경로를 비교한다.
+
+설치 후보에서 기본 키와 충돌 프로필을 각각 확인한다. 빈 검색, 결과 없음, 검색 중, 로컬 `rg` 미설치 상태는 다른 화면으로 확인한다. 검증 프로필의 PATH에서만 `rg`를 제거해 미설치 상태를 재현할 수 있다.
+
 ## SSH Linux 파일 이름 검색 검증
 
 NTFS 검증과 같은 Alpha 및 Bravo 동명 파일 구조를 SSH Linux에 만든다. 본문 표식은 REMOTE FIRST PREVIEW PROOF와 REMOTE SECOND PREVIEW PROOF다. Git 저장소에 ScopeRemote.txt, .git 내부의 ScopeGit.txt, .gitignore가 무시하는 ScopeIgnored.txt, 외부 디렉터리 심볼릭 링크 아래의 ScopeLink.txt를 둔다. 연결된 Linux space에서 터미널을 포커스하고 windows-file-search.ps1을 -Remote로 실행한다.

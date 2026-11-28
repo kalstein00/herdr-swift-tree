@@ -1,8 +1,9 @@
 import { View, div } from "gpui-kit";
 import { Button, Editor, EditorState, h_flex, Input, InputState, Scrollbar, v_flex, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { appHome, checking, exec, focused, layout, nextCommand, pickFolder, props, setShared, shared, spaces, terminals, theme } from "herdr";
+import { appHome, checking, exec, focused, layout, nextCommand, pickFolder, props, run, setShared, shared, spaces, terminals, theme } from "herdr";
+import { ContentSearchView } from "./content-search-view.js";
 import { createDirectoryAccess } from "./directory-access.js";
-import { FileSearchView, searchSelectionKey } from "./file-search-view.js";
+import { FileSearchView, contentSearchRequest, filenameReturnTarget, filesVisible, revealFiles, searchSelectionKey } from "./file-search-view.js";
 import { readLinuxDirectory } from "./linux-directory.js";
 import { readLinuxMachineState, readLinuxWatch, reconcileLinuxWatch } from "./linux-watch.js";
 import { ancestorDirectoryIds, isOpenTreeFolder, makeEntry, openedTreeFolders, releaseEntry, retainEntry, setFolderListing, setFolderOpen } from "./tree-folders.js";
@@ -21,6 +22,7 @@ const messages = {
   empty: "Empty folder",
   cycle: "순환 링크",
 };
+
 const rowHeight = 28;
 
 function previewCloseButton(id, colors, onClick) {
@@ -96,11 +98,15 @@ export default class SwiftTree extends View {
     }
     this.previewWarmup = config?.role === "preview-warmup";
     if (this.previewWarmup) {
-      if (!checking()) cx.spawn(warmWindowsPreview);
+      if (!checking()) {
+        cx.spawn(warmWindowsPreview);
+        this.listenForCommands(cx);
+      }
       return;
     }
     this.focus = cx.focus_handle();
     this.scroll = VirtualListScrollHandle.new();
+    this.matchPreviewScroll = VirtualListScrollHandle.new();
     this.scope = null;
     this.windowsWatches = new Map();
     this.rootKey = null;
@@ -117,16 +123,44 @@ export default class SwiftTree extends View {
       this.windowsPreview = createWindowsPreview(cx);
       this.pathInput = InputState.new({ placeholder: "/path/to/folder" });
       this.pathInput.on("submit", (_event, cx) => this.submitRemotePath(this.scope, cx));
-      cx.spawn(async () => {
-        for (;;) {
-          if (await nextCommand() === "focus") this.focus.focus();
-        }
-      });
+      this.contentSearchIdentity = Math.random().toString(36);
+      this.contentSearch = new ContentSearchView(cx,
+        () => this.root && { folder: this.root.path, machine: this.root.machine, key: this.rootKey },
+        (file, match, cx) => this.openFile(file, cx, match));
+      this.listenForCommands(cx);
     }
+  }
+
+  listenForCommands(cx) {
+    cx.spawn(async () => {
+      for (;;) {
+        const command = await nextCommand();
+        if (command === "focus") {
+          if (this.showingContentSearch) this.contentSearch.input.focus();
+          else this.focus?.focus();
+        }
+        if (command === "search-content" && revealFiles()) setShared(contentSearchRequest, true);
+        if (command === "search-filenames" && this.previewWarmup !== filesVisible()) {
+          const returnTarget = this.showingContentSearch ? this.contentSearch.focusTarget() : null;
+          setShared(filenameReturnTarget, returnTarget ? { target: returnTarget, identity: this.contentSearchIdentity } : null);
+          run("mod.open", { name: "swifttree" });
+        }
+      }
+    });
+  }
+
+  showContentSearch(cx, target = "input") {
+    this.showingContentSearch = true;
+    cx.notify();
+    cx.timer.after(0, () => {
+      if (target === "results") this.contentSearch.listFocus.focus();
+      else this.contentSearch.input.focus();
+    });
   }
 
   close() {
     this.fileSearch?.close();
+    this.fileSearch?.restoreFocus();
     this.directoryAccess?.close();
     this.windowsPreview?.close();
   }
@@ -547,8 +581,8 @@ export default class SwiftTree extends View {
     releaseEntry(entry);
   }
 
-  openFile(entry, cx) {
-    if (!this.preview) this.scrollEntry = entry;
+  openFile(entry, cx, match = null) {
+    if (!this.preview && !match) this.scrollEntry = entry;
     const root = this.root;
     if (root.remote?.offline) {
       this.preview ??= { name: entry.name, status: messages.waiting };
@@ -577,8 +611,21 @@ export default class SwiftTree extends View {
           request.version = result.version;
           request.prefixHash = result.prefixHash;
           request.corePid = result.corePid;
-          this.previewEditor.set_value(content);
-          this.previewEditor.set_selected_range({ start: 0, end: 0 });
+          if (match) {
+            const lines = content.split("\n");
+            const target = lines[match.line - 1]?.replace(/\r$/, "");
+            if (target !== match.text) {
+              request.status = "일치 위치를 미리 볼 수 없습니다";
+              cx.notify();
+              return;
+            }
+            request.match = match;
+            request.lines = lines;
+            this.matchPreviewScroll.scroll_to_item(match.line - 1, "center");
+          } else {
+            this.previewEditor.set_value(content);
+            this.previewEditor.set_selected_range({ start: 0, end: 0 });
+          }
           request.status = null;
         }
       }
@@ -691,7 +738,8 @@ export default class SwiftTree extends View {
     const preview = this.preview;
     const content = preview.status
       ? div().p(10).text_color(colors.muted).child(preview.status)
-      : Editor.new(this.previewEditor).flex_1().min_h(0).w_full();
+      : preview.match ? this.renderMatchSource(preview, colors)
+        : Editor.new(this.previewEditor).flex_1().min_h(0).w_full();
     return v_flex().flex_1().min_h(0).w_full().border_t(1).border_color(colors.border)
       .child(h_flex().h(32).flex_none().px(10).gap(8).items_center().border_b(1).border_color(colors.border)
         .child(div().flex_1().min_w(0).truncate().font_medium().text_color(colors.foreground).child(preview.name))
@@ -708,10 +756,40 @@ export default class SwiftTree extends View {
       .child(content);
   }
 
+  renderMatchSource(preview, colors) {
+    const { lines, match } = preview;
+    const list = v_virtual_list("swifttree-match-source", lines.length, 23, index => String(index),
+      range => lines.slice(range.start, range.end).map((source, index) => {
+        const line = range.start + index + 1;
+        const text = source.replace(/\r$/, "");
+        const row = h_flex().id("match-source-line-" + line).h(23).px(8).gap(8)
+          .items_center().overflow_hidden().text_color(colors.foreground)
+          .child(div().flex_none().text_color(colors.muted).child(String(line)));
+        if (line !== match.line) return row.child(div().truncate().child(text));
+        return row.bg(colors.selected).child(h_flex().min_w(0).items_center().overflow_hidden()
+          .child(div().min_w(0).truncate().child(text.slice(0, match.start)))
+          .child(div().flex_none().max_w_full().truncate().font_semibold().text_color(colors.accent).child(text.slice(match.start, match.end)))
+          .child(div().min_w(0).truncate().child(text.slice(match.end))));
+      })).flex_1().min_h(0).track_scroll(this.matchPreviewScroll);
+    return v_flex().relative().flex_1().min_h(0).child(list)
+      .child(Scrollbar.vertical("swifttree-match-source").absolute().inset_0());
+  }
+
   render(cx) {
     if (this.fileSearch) return this.fileSearch.render(cx);
     if (this.previewWarmup) return div();
     this.syncRoot(cx);
+    if (this.contentSearch && shared(contentSearchRequest) && !this.contentSearchPending) {
+      this.contentSearchPending = true;
+      cx.timer.after(0, cx => {
+        this.contentSearchPending = false;
+        const target = shared(contentSearchRequest);
+        if (!target) return;
+        setShared(contentSearchRequest, null);
+        if (target === true) this.showContentSearch(cx);
+        else if (target.identity === this.contentSearchIdentity) this.showContentSearch(cx, target.target);
+      });
+    }
     const selection = shared(searchSelectionKey);
     if (selection && !this.searchSelectionPending) {
       this.searchSelectionPending = true;
@@ -722,6 +800,7 @@ export default class SwiftTree extends View {
         if (!pending) return;
         setShared(searchSelectionKey, null);
         if (!this.root || pending.root !== this.rootKey) return;
+        this.showingContentSearch = false;
         this.openFile(pending, cx);
         cx.notify();
       });
@@ -777,14 +856,26 @@ export default class SwiftTree extends View {
     return v_flex().id("swifttree").size_full().min_h(0).rounded(10)
       .overflow_hidden().bg(colors.background).border_1().border_color(colors.border).text_size(13)
       .track_focus(this.focus).on_key_down((event, cx) => {
-        if (root && this.root === root) this.handleKey(event.keystroke, root, treeRows(root), cx);
+        if (!this.showingContentSearch && root && this.root === root) this.handleKey(event.keystroke, root, treeRows(root), cx);
       })
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(colors.border)
         .child(div().font_semibold().text_color(colors.foreground).child("SwiftTree"))
+        .when(this.contentSearch, header => header
+          .child(Button.new("show-tree").px(6).h(26).rounded(4)
+            .when(!this.showingContentSearch, button => button.bg(colors.selected))
+            .text_color(colors.foreground).on_click((_event, cx) => {
+              this.showingContentSearch = false;
+              this.focus.focus();
+              cx.notify();
+            }).child("트리"))
+          .child(Button.new("show-content-search").px(6).h(26).rounded(4)
+            .when(this.showingContentSearch, button => button.bg(colors.selected))
+            .text_color(colors.foreground).on_click((_event, cx) => this.showContentSearch(cx))
+            .child("내용 검색")))
         .child(div().flex_1().min_w(0).truncate().text_right().text_color(colors.muted).child(this.root?.name ?? "")))
       .when(root?.remote?.offline || root?.watchUnavailable, panel => panel.child(div().px(14).py(5)
         .text_color(colors.muted).child(root.remote?.offline ? "연결 끊김 · 마지막으로 확인한 내용" : "Live updates unavailable")))
-      .child(root ? v_flex().relative().flex_1().min_h(0).p(6)
+      .child(this.showingContentSearch ? this.contentSearch.render(colors) : root ? v_flex().relative().flex_1().min_h(0).p(6)
         .child(list)
         .child(Scrollbar.vertical("swifttree-rows").absolute().inset_0()) : this.renderChooser(this.scope, colors))
       .when(this.preview != null, panel => panel.child(this.renderPreview(colors)));
