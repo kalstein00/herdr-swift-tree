@@ -273,6 +273,8 @@ Git 검증은 -GitScope를 사용한다. 합성 Git 저장소의 sub/nested에 P
 
 ## SSH Linux 파일 내용 검색 검증
 
+`-ContentSshLargeOutput`은 SSH 머신의 별도 탐색 루트에서 실행한다. 20개 텍스트 파일(`Bulk-`로 시작하는 이름)에 각각 `sshbulkproof`와 약 4,000자의 채움을 포함한 200줄을 둔다. 원격 ripgrep 출력이 전송 한도를 넘겨도 결과와 일부 결과 안내가 함께 보이고, 이어서 `zzz`를 검색하면 결과 없음이 표시되는지 확인한다.
+
 실제 SSH Linux 머신에 `rg`를 설치하고 아래 자료를 세 개의 테스트 폴더에 준비한다. SSH space를 만들고 해당 터미널을 포커스한 채 `-ContentSsh`를 실행한다. `-OtherContentSpaceTerminal`에는 로컬의 `-ContentDeep` 자료를 연 터미널을, `-AlternateRoot`에는 원격의 합성 `alt` 폴더를 지정한다.
 
 - 원격 `main` 폴더는 `/tmp/swifttree-content-35-XXXXXX/main` 아래에 둔다. `Same.txt`에는 `remote same file`과 `scopeproof`가 있는 줄을 둔다. 로컬과 이름이 같은 `ADeep.txt`에는 64 KiB 이후에 `remote deep before`, `deepmatch REMOTETXT`, `remote deep after`를, `BDeep.md`에는 `# Remote Markdown`, `**deepmatch** REMOTEMD` 및 `remote after`를 둔다.

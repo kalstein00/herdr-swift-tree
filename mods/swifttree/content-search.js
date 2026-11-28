@@ -1,5 +1,28 @@
 const MAX_RESULT_RECORDS = 3000;
 
+// Leave room for stderr and base64 encoding inside Herdr's 8 MiB exec response.
+const REMOTE_SEARCH = `
+  if ! command -v rg >/dev/null; then
+    printf 'cannot start rg: program not found\\n' >&2
+    exit 127
+  fi
+  {
+    rg "$@"
+    printf '\\nswifttree-rg-exit:%s\\n' "$?" >&2
+  } | { head -c 4194304 && cat >/dev/null; }
+`;
+
+async function runSearch(exec, machine, args) {
+  if (!machine) return exec("rg", args);
+
+  const result = await exec("sh", ["-c", REMOTE_SEARCH, "sh", ...args], { on: machine });
+  if (result.code !== 0) return result;
+  // The draining pipeline reports its own status; rg's status follows its stderr.
+  const status = result.stderr.match(/\nswifttree-rg-exit:(\d+)\n$/);
+  if (!status) throw new Error("Missing remote ripgrep exit status.");
+  return { code: Number(status[1]), stdout: result.stdout, stderr: result.stderr.slice(0, status.index) };
+}
+
 function characterOffset(text, byteOffset) {
   let bytes = 0;
   let offset = 0;
@@ -20,8 +43,7 @@ export async function searchContents(exec, root, query, includeHidden) {
   ];
   if (includeHidden) args.push("--hidden");
   args.push("--regexp", query, "--", root.folder);
-  const options = root.machine ? { on: root.machine } : undefined;
-  const { code, stdout, stderr } = await exec("rg", args, options);
+  const { code, stdout, stderr } = await runSearch(exec, root.machine, args);
   if (code === 1) return { files: [], partial: false };
   if (code !== 0) throw new Error(stderr?.trim() || "ripgrep could not complete the search.");
 

@@ -19,6 +19,7 @@
     [switch]$ContentSpaceRestore,
     [switch]$ContentDeep,
     [switch]$ContentSsh,
+    [switch]$ContentSshLargeOutput,
     [switch]$ContentSshDelay,
     [switch]$ContentSshSuperseded,
     [string]$AlternateContentPane,
@@ -213,6 +214,16 @@ if ($ContentDeep) {
     } finally {
         & $app do layout.resize --id panel --px 368 | Out-Null
     }
+    return
+}
+if ($ContentSshLargeOutput) {
+    if ($terminalAddress -notmatch '/') { throw 'Focus the SSH large-output fixture terminal.' }
+    $panel = @(1130, 52, 460, 580)
+    $machine = $terminalAddress.Split('/')[0]
+    Send-HerdrKeys @('11+10+46','11+41','53','53','48','42','55','4c','4b','50','52','4f','4f','46','0d')
+    Assert-HerdrText 'content-ssh-large-output' $panel @($machine, '일부 결과', 'Bulk-') @('검색 실패') -Scale 2
+    Send-HerdrKeys @('11+41','5a','5a','5a','0d')
+    Assert-HerdrText 'content-ssh-large-output-empty' $panel @('일치하는 결과가 없습니다') @('검색 실패', '일부 결과') -Scale 2
     return
 }
 if ($ContentSsh) {
