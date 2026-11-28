@@ -191,6 +191,8 @@ uv run --isolated --python 3.13 --with pillow --with winrt-Windows.Media.Ocr --w
 
 Windows NTFS와 SSH Linux 모두 Windows Graphics Capture로 확대 창을 캡처하고 `herdr-app shot`으로 아래쪽 상태를 캡처한다. 두 닫기 방식에서 캡처한 아래쪽 본문과 선택 행을 비교한다.
 
+미리보기 연결 전환을 검증할 때는 원격 문서를 확대해 둔 채 검증용 새 클라이언트를 연결하고 다른 파일의 원문 읽기를 요청한다. 새 연결을 유지하는 동안 이전 확대 창이 닫히고, Herdr가 입력을 다시 받으며 아래쪽 선택이 유지되는지 확인한다. 이어서 다른 결과를 확대하고 닫아 해당 원문과 포커스 복원을 확인한다.
+
 #### Markdown 확대 미리보기
 
 헤딩, 목록, 표, 코드 펜스, Mermaid, 인라인·블록 수식과 문서 하단 헤딩을 가리키는 참조 링크가 들어 있는 `.md`를 준비한다. 다른 제목을 가진 `.markdown`과 일반 `.txt`도 같은 루트에 둔다.
@@ -271,9 +273,13 @@ Git 검증은 -GitScope를 사용한다. 합성 Git 저장소의 sub/nested에 P
 
 `-ContentLargeOutput`은 별도 로컬 탐색 루트에서 실행한다. 20개 텍스트 파일에 각각 `bulkproof`와 약 4,000자의 채움을 포함한 200줄을 둔다. 같은 루트의 다른 텍스트 파일 20개에 각각 `manyproof`라는 짧은 줄을 400개 둔다. 첫 검색은 Herdr의 출력 바이트 한도를, 둘째 검색은 SwiftTree의 레코드 처리 한도를 넘긴다. 두 화면에 일부 결과 안내와 일치 결과가 함께 보이는지 확인한다.
 
+단일 파일 검증에는 별도 `Solo.txt`에 `soloproof`와 약 2,200자의 채움을 포함한 4,200줄을 둔다. Windows와 SSH에서 일부 결과 안내 아래에 `Solo.txt`와 일치 줄이 표시되는지 확인한다.
+
 ## SSH Linux 파일 내용 검색 검증
 
-`-ContentSshLargeOutput`은 SSH 머신의 별도 탐색 루트에서 실행한다. 20개 텍스트 파일(`Bulk-`로 시작하는 이름)에 각각 `sshbulkproof`와 약 4,000자의 채움을 포함한 200줄을 둔다. 원격 ripgrep 출력이 전송 한도를 넘겨도 결과와 일부 결과 안내가 함께 보이고, 이어서 `zzz`를 검색하면 결과 없음이 표시되는지 확인한다.
+`-ContentSshClickPreview`는 1970×1147 창에서 실행한다. 검증용 SSH 탐색 루트에 `ClickProof.txt`를 만들고 `before clicked match`, `remoteclickproof`, `after clicked match`를 차례로 한 줄씩 넣는다. 검색 결과 행을 클릭한 뒤 하단 원문에 앞뒤 줄과 일치 줄이 표시되는지 확인한다. 기본 프로필을 직접 검증할 때는 해당 프로필의 `HERDR_APP_HOME`과 창 PID를 명시하고, 테스트 전용 SSH space를 사용한다.
+
+`-ContentSshLargeOutput`은 SSH 머신의 별도 탐색 루트에서 실행한다. 20개 텍스트 파일(`Bulk-`로 시작하는 이름)에 각각 `sshbulkproof`와 약 4,000자의 채움을 포함한 200줄을 두고 위의 `Solo.txt`도 준비한다. 두 검색에서 결과와 일부 결과 안내가 함께 보이고, 이어서 `zzz`를 검색하면 결과 없음이 표시되는지 확인한다.
 
 실제 SSH Linux 머신에 `rg`를 설치하고 아래 자료를 세 개의 테스트 폴더에 준비한다. SSH space를 만들고 해당 터미널을 포커스한 채 `-ContentSsh`를 실행한다. `-OtherContentSpaceTerminal`에는 로컬의 `-ContentDeep` 자료를 연 터미널을, `-AlternateRoot`에는 원격의 합성 `alt` 폴더를 지정한다.
 

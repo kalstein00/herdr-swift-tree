@@ -16,7 +16,7 @@ async function runSearch(exec, machine, args) {
   if (!machine) return exec("rg", args);
 
   const result = await exec("sh", ["-c", REMOTE_SEARCH, "sh", ...args], { on: machine });
-  if (result.code !== 0) return result;
+  if (result.code !== 0) throw new Error(result.stderr.trim() || "Remote ripgrep launch failed.");
   // The draining pipeline reports its own status; rg's status follows its stderr.
   const status = result.stderr.match(/\nswifttree-rg-exit:(\d+)\n$/);
   if (!status) throw new Error("Missing remote ripgrep exit status.");
@@ -88,6 +88,21 @@ export async function searchContents(exec, root, query, includeHidden) {
       start: characterOffset(text, match.start),
       end: characterOffset(text, match.end),
     });
+  }
+  if (!complete && pending.size) {
+    // A cut stream can omit the end record that would flag a later NUL.
+    const scan = await runSearch(exec, root.machine, [
+      "--no-config", "--no-mmap", "--text", "--files-without-match", "--null",
+      "--regexp", "\\x00", "--", ...pending.keys(),
+    ]);
+    if (scan.code !== 0 && scan.code !== 1) {
+      throw new Error(scan.stderr.trim() || "Could not verify the remaining ripgrep results.");
+    }
+    if (scan.code === 0) {
+      for (const path of scan.stdout.split("\0")) {
+        if (pending.has(path)) files.set(path, pending.get(path));
+      }
+    }
   }
   return {
     files: [...files.values()].sort((left, right) => left.relative.localeCompare(right.relative)),

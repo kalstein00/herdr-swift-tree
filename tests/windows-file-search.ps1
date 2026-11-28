@@ -20,6 +20,7 @@
     [switch]$ContentDeep,
     [switch]$ContentSsh,
     [switch]$ContentSshLargeOutput,
+    [switch]$ContentSshClickPreview,
     [switch]$ContentSshDelay,
     [switch]$ContentSshSuperseded,
     [string]$AlternateContentPane,
@@ -33,7 +34,7 @@ $window = Get-Process -Id $WindowProcessId
 if ($window.ProcessName -ne 'herdr-app' -or !$window.MainWindowHandle) {
     throw 'Select the Herdr window in the isolated verification profile.'
 }
-if (!$env:HERDR_APP_HOME -or !$env:HC_SESSION) {
+if (!$env:HERDR_APP_HOME -or (!$env:HC_SESSION -and !$ContentSshClickPreview)) {
     throw 'Set the isolated profile and core session before running the test.'
 }
 
@@ -126,9 +127,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not hide the Files panel.' }
 $bracketQuery = @('11+10+46', '11+41', '43','4f','4e','54','45','4e','54','db','50','52','4f','4f','46','dd')
 if ($ContentLargeOutput) {
     Send-HerdrKeys @('11+10+46', '11+41', '42','55','4c','4b','50','52','4f','4f','46','0d')
-    Assert-HerdrText 'content-large-output' @(1130, 52, 460, 580) @('일부 결과', 'bulkproof') @('검색 실패') -Scale 2
+    Assert-HerdrText 'content-large-output' @(1130, 52, 460, 580) @('일부 결과', 'Bulk-') @('검색 실패') -Scale 2
     Send-HerdrKeys @('11+41', '4d','41','4e','59','50','52','4f','4f','46','0d')
     Assert-HerdrText 'content-many-records' @(1130, 52, 460, 580) @('일부 결과', 'Many-') @('검색 실패') -Scale 2
+    Send-HerdrKeys @('11+41','53','4f','4c','4f','50','52','4f','4f','46','0d')
+    Assert-HerdrText 'content-single-large-file' @(1130, 52, 460, 580) @('일부 결과', 'Solo.txt', '1') @('검색 실패') -Scale 2
     return
 }
 if ($ContentSearch) {
@@ -216,12 +219,22 @@ if ($ContentDeep) {
     }
     return
 }
+if ($ContentSshClickPreview) {
+    if ($terminalAddress -notmatch '/') { throw 'Focus the SSH click-preview fixture terminal.' }
+    Send-HerdrKeys @('11+10+46','11+41','52','45','4d','4f','54','45','43','4c','49','43','4b','50','52','4f','4f','46','0d')
+    Assert-HerdrText 'content-ssh-click-result' @(1495,60,465,510) @('ClickProof.txt') -Scale 2
+    Send-HerdrKeys @('click=1580,329')
+    Assert-HerdrText 'content-ssh-click-preview' @(1495,615,465,450) @('ClickProof.txt', 'before clicked match', 'remoteclickproof', 'after clicked match') @('Preview unavailable') -Scale 2
+    return
+}
 if ($ContentSshLargeOutput) {
     if ($terminalAddress -notmatch '/') { throw 'Focus the SSH large-output fixture terminal.' }
     $panel = @(1130, 52, 460, 580)
     $machine = $terminalAddress.Split('/')[0]
     Send-HerdrKeys @('11+10+46','11+41','53','53','48','42','55','4c','4b','50','52','4f','4f','46','0d')
     Assert-HerdrText 'content-ssh-large-output' $panel @($machine, '일부 결과', 'Bulk-') @('검색 실패') -Scale 2
+    Send-HerdrKeys @('11+41','53','4f','4c','4f','50','52','4f','4f','46','0d')
+    Assert-HerdrText 'content-ssh-single-large-file' $panel @($machine, '일부 결과', 'Solo.txt', '1') @('검색 실패') -Scale 2
     Send-HerdrKeys @('11+41','5a','5a','5a','0d')
     Assert-HerdrText 'content-ssh-large-output-empty' $panel @('일치하는 결과가 없습니다') @('검색 실패', '일부 결과') -Scale 2
     return

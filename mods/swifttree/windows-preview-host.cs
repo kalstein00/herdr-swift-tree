@@ -145,6 +145,8 @@ internal sealed class SwiftTreePreviewHost : Form
 
     private void ListenForFiles(string staged, SwiftTreePreviewEndpoint endpoint)
     {
+        TcpClient active = null;
+        var connectionGate = new object();
         try
         {
             listener.Start(4);
@@ -154,26 +156,60 @@ internal sealed class SwiftTreePreviewHost : Form
             Trace("socket/listen");
             while (!ownerProcess.HasExited)
             {
-                using (var client = listener.AcceptTcpClient())
+                var client = listener.AcceptTcpClient();
+                try
                 {
                     client.NoDelay = true;
                     client.ReceiveTimeout = 2000;
                     client.SendTimeout = 2000;
-                    try
+                    var stream = client.GetStream();
+                    if (!SwiftTreeWindowsLocalService.Authenticate(stream, endpoint.token))
                     {
-                        var stream = client.GetStream();
-                        if (!SwiftTreeWindowsLocalService.Authenticate(stream, endpoint.token)) continue;
-                        client.ReceiveTimeout = 0;
-                        Serve(client, stream);
+                        client.Close();
+                        continue;
                     }
-                    catch (IOException) { }
-                    catch (ArgumentException) { }
-                    finally { OnGui(HidePreview); }
+                    client.ReceiveTimeout = 0;
+                    lock (connectionGate)
+                    {
+                        if (active != null) active.Close();
+                        active = client;
+                    }
+                    Action<Action> onActiveGui = action => OnGui(() =>
+                    {
+                        lock (connectionGate)
+                        {
+                            if (active == client) action();
+                        }
+                    });
+                    // Retire any document owned by the previous connection before serving this one.
+                    onActiveGui(HidePreview);
+                    Task.Run(() =>
+                    {
+                        try { Serve(client, stream, onActiveGui); }
+                        catch (IOException) { }
+                        catch (ArgumentException) { }
+                        catch (ObjectDisposedException) { }
+                        finally
+                        {
+                            client.Close();
+                            onActiveGui(() =>
+                            {
+                                active = null;
+                                HidePreview();
+                            });
+                        }
+                    });
                 }
+                catch (IOException) { client.Close(); }
+                catch (SocketException) { client.Close(); }
             }
         }
         finally
         {
+            lock (connectionGate)
+            {
+                if (active != null) active.Close();
+            }
             File.Delete(staged);
             File.Delete(registry);
         }
@@ -219,7 +255,7 @@ internal sealed class SwiftTreePreviewHost : Form
         ShowStatus("Could not start the WebView2 preview.");
     }
 
-    private void Serve(TcpClient client, NetworkStream stream)
+    private void Serve(TcpClient client, NetworkStream stream, Action<Action> onActiveGui)
     {
         Trace("socket/connected");
         var writeGate = new object();
@@ -254,13 +290,13 @@ internal sealed class SwiftTreePreviewHost : Form
                     case "open":
                         if (command.id <= 0 || String.IsNullOrEmpty(command.path) || String.IsNullOrEmpty(command.version)
                             || String.IsNullOrEmpty(command.prefixHash)) return;
-                        OnGui(() =>
+                        onActiveGui(() =>
                         {
                             bool displayed = OpenPreview(command);
                             Task.Run(() => send(SwiftTreeWindowsLocalService.WireMessage(new { id = command.id, result = displayed })));
                         });
                         break;
-                    case "hide": OnGui(HidePreview); break;
+                    case "hide": onActiveGui(HidePreview); break;
                     default: return;
                 }
             }
