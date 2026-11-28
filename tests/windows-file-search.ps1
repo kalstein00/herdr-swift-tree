@@ -16,6 +16,7 @@
     [switch]$ContentFocus,
     [switch]$ContentScope,
     [switch]$ContentSpaceRestore,
+    [switch]$ContentDeep,
     [string]$AlternateContentPane,
     [string]$OtherContentSpaceTerminal,
     [switch]$Measure
@@ -88,14 +89,14 @@ function Save-HerdrShot([string]$Name) {
     return $path
 }
 
-function Assert-HerdrText([string]$Name, [int[]]$Crop, [string[]]$Labels, [string[]]$Excluded = @(), [switch]$Timestamp) {
+function Assert-HerdrText([string]$Name, [int[]]$Crop, [string[]]$Labels, [string[]]$Excluded = @(), [switch]$Timestamp, [int]$Scale = 1) {
     $ocr = Join-Path $PSScriptRoot 'assert_herdr_panel.py'
     $excludeArgs = foreach ($label in $Excluded) { '--exclude'; $label }
     $deadline = [Diagnostics.Stopwatch]::StartNew()
     do {
         $path = Save-HerdrShot $Name
         $observed = [Diagnostics.Stopwatch]::GetTimestamp()
-        $result = uv run --isolated --python 3.13 --with pillow --with winrt-Windows.Media.Ocr --with winrt-Windows.Graphics.Imaging --with winrt-Windows.Storage --with winrt-Windows.Storage.Streams python $ocr $path @Labels --crop @Crop @excludeArgs 2>&1
+        $result = uv run --isolated --python 3.13 --with pillow --with winrt-Windows.Media.Ocr --with winrt-Windows.Graphics.Imaging --with winrt-Windows.Storage --with winrt-Windows.Storage.Streams python $ocr $path @Labels --crop @Crop --scale $Scale @excludeArgs 2>&1
         if ($LASTEXITCODE -eq 0) {
             Write-Host "PASS $Name at $path"
             if ($Timestamp) { return $observed }
@@ -176,6 +177,31 @@ if ($ContentSpaceRestore) {
     if ($LASTEXITCODE) { throw 'Could not return to the initial space.' }
     Send-HerdrKeys @('11+10+46')
     Assert-HerdrText 'content-space-restored' $panel @('Anchor.txt') @('Visible.txt')
+    return
+}
+if ($ContentDeep) {
+    $preview = @(1130, 556, 460, 420)
+    Send-HerdrKeys @('11+10+46','11+41','44','45','45','50','4d','41','54','43','48')
+    Assert-HerdrText 'content-deep-results' @(1130, 52, 460, 460) @('ADeep.txt', 'BDeep.md')
+    Send-HerdrKeys @('28','0d')
+    Assert-HerdrText 'content-deep-preview' $preview @('deep before', 'deep after')
+    Assert-HerdrText 'content-deep-highlight' @(1468, 804, 112, 31) @('deepmatch') -Scale 3
+    Send-HerdrKeys @('click=1320,421')
+    Assert-HerdrText 'content-deep-markdown-source' $preview @('Markdown source', 'deepmatch', 'MDPROOF', 'markdown after') @('TXTPROOF')
+    Send-HerdrKeys @('26','0d','28','0d','26','0d')
+    Start-Sleep -Milliseconds 600
+    Assert-HerdrText 'content-deep-latest' $preview @('deep before', 'deep after') @('MDPROOF')
+    try {
+        & $app do layout.resize --id panel --px 228 | Out-Null
+        if ($LASTEXITCODE) { throw 'Could not narrow Files.' }
+        Send-HerdrKeys @('11+10+46','11+41','44','45','45','50','4d','41','54','43','48')
+        Assert-HerdrText 'content-deep-narrow-results' @(1240, 52, 350, 480) @('ADeep.txt', 'deepmatch')
+        Send-HerdrKeys @('28','0d')
+        Assert-HerdrText 'content-deep-narrow-preview' @(1240, 556, 350, 420) @('deep before', 'deep after')
+        Assert-HerdrText 'content-deep-narrow-highlight' @(1468, 804, 112, 31) @('deepmatch') -Scale 3
+    } finally {
+        & $app do layout.resize --id panel --px 368 | Out-Null
+    }
     return
 }
 if ($ContentScope) {

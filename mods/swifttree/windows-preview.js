@@ -77,6 +77,9 @@ export function createWindowsPreview(cx) {
       const result = await request({ action: "read", path, machine, corePid });
       return result && { ...result, corePid };
     },
+    readMatch(path, line, column, version, current) {
+      return request({ action: "read-match", path, line, column, version }, current);
+    },
     open(file, current) {
       return request({ action: "open", name: file.name, path: file.path, version: file.version,
         prefixHash: file.prefixHash, machine: file.machine, corePid: file.corePid }, current);

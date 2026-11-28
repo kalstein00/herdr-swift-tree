@@ -96,10 +96,11 @@ export class ContentSearchView {
     return element.cursor_pointer().rounded(4).hover(style => style.bg(colors.hover))
       .when(index === this.selected, style => style.bg(colors.selected))
       .child(div().flex_none().text_color(colors.muted).child(String(match.line)))
-      .child(h_flex().min_w(0).overflow_hidden().items_center()
-        .child(div().truncate().text_color(colors.muted).child(match.text.slice(Math.max(0, match.start - 18), match.start)))
-        .child(div().flex_none().font_semibold().text_color(colors.accent).child(match.text.slice(match.start, match.end)))
-        .child(div().truncate().text_color(colors.foreground).child(match.text.slice(match.end))));
+      .child(h_flex().flex_1().min_w(0).overflow_hidden().items_center()
+        .child(div().flex_shrink_1().min_w(0).truncate().text_color(colors.muted).child(match.text.slice(0, match.start)))
+        .child(div().flex_none().max_w_full().truncate().font_semibold()
+          .text_color(colors.accent).child(match.text.slice(match.start, match.end)))
+        .child(div().flex_shrink_1().min_w(0).truncate().text_color(colors.foreground).child(match.text.slice(match.end))));
   }
 
   render(colors) {

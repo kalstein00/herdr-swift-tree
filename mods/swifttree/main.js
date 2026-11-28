@@ -621,36 +621,55 @@ export default class SwiftTree extends View {
       const current = () => this.root === root && this.previewRequest === request;
       if (current() && !searchRoot && root.remote && content == null) await this.checkRemoteConnection(root, cx);
       if (!current()) return;
-      this.previewRequest = null;
       if (content == null || content.includes("\0")) {
         request.status = "Preview unavailable";
       } else {
-        this.lastPreview = request;
         if (content === "") {
           request.status = "Empty file";
+          this.lastPreview = request;
         } else {
           request.partial = result.partial;
           request.version = result.version;
           request.prefixHash = result.prefixHash;
           request.corePid = result.corePid;
           if (match) {
-            const lines = content.split("\n");
-            const target = lines[match.line - 1]?.replace(/\r$/, "");
-            if (target !== match.text) {
-              request.status = "일치 위치를 미리 볼 수 없습니다";
-              cx.notify();
-              return;
+            let lines = content.split("\n");
+            let startLine = 1;
+            let expected = match.text;
+            let displayedMatch = match;
+            if (lines[match.line - 1]?.replace(/\r$/, "") !== match.text && result.partial && !machine) {
+              let column = Math.max(0, match.start - 512);
+              if (/[\uDC00-\uDFFF]/.test(match.text[column] ?? "")) column--;
+              const context = await this.windowsPreview.readMatch(entry.path, match.line, column, result.version, current);
+              if (!current()) return;
+              if (context) {
+                lines = context.lines;
+                startLine = context.startLine;
+                request.matchContext = true;
+                expected = match.text.slice(column, column + context.columns)
+                  .replace(/[\uD800-\uDBFF]$/, "").replace(/\r$/, "");
+                displayedMatch = { ...match, start: match.start - column, end: match.end - column };
+              }
             }
-            request.match = match;
-            request.lines = lines;
-            this.matchPreviewScroll.scroll_to_item(match.line - 1, "center");
+            const index = match.line - startLine;
+            if (lines[index]?.replace(/\r$/, "") === expected) {
+              request.match = displayedMatch;
+              request.lines = lines;
+              request.startLine = startLine;
+              this.matchPreviewScroll.scroll_to_item(index, "center");
+              request.status = null;
+            } else {
+              request.status = "일치 위치를 미리 볼 수 없습니다";
+            }
           } else {
             this.previewEditor.set_value(content);
             this.previewEditor.set_selected_range({ start: 0, end: 0 });
+            request.status = null;
           }
-          request.status = null;
         }
       }
+      if (request.status === null) this.lastPreview = request;
+      this.previewRequest = null;
       cx.notify();
     });
   }
@@ -776,26 +795,27 @@ export default class SwiftTree extends View {
             .hover(style => style.bg(colors.hover)).on_click((_event, cx) => this.openExpandedPreview(preview, cx)).child("크게 보기")))
         .child(previewCloseButton("close-preview", colors, (_event, cx) => this.closePreview(cx))))
       .when(preview.partial && preview.status === null, panel => panel.child(
-        div().flex_none().px(10).py(3).text_color(colors.muted).child("Showing the start of the file")))
+        div().flex_none().px(10).py(3).text_color(colors.muted)
+          .child(preview.matchContext ? "일치 줄 주변" : "Showing the start of the file")))
       .when(preview.expansionError, panel => panel.child(
         div().flex_none().px(10).py(3).text_color(colors.muted).child("Expanded preview unavailable")))
       .child(content);
   }
 
   renderMatchSource(preview, colors) {
-    const { lines, match } = preview;
+    const { lines, match, startLine } = preview;
     const list = v_virtual_list("swifttree-match-source", lines.length, 23, index => String(index),
       range => lines.slice(range.start, range.end).map((source, index) => {
-        const line = range.start + index + 1;
+        const line = range.start + index + startLine;
         const text = source.replace(/\r$/, "");
-        const row = h_flex().id("match-source-line-" + line).h(23).px(8).gap(8)
+        const row = h_flex().id("match-source-line-" + line).h(23).w_full().px(8).gap(8)
           .items_center().overflow_hidden().text_color(colors.foreground)
           .child(div().flex_none().text_color(colors.muted).child(String(line)));
         if (line !== match.line) return row.child(div().truncate().child(text));
-        return row.bg(colors.selected).child(h_flex().min_w(0).items_center().overflow_hidden()
-          .child(div().min_w(0).truncate().child(text.slice(0, match.start)))
+        return row.bg(colors.selected).child(h_flex().flex_1().min_w(0).items_center().overflow_hidden()
+          .child(div().flex_shrink_1().min_w(0).truncate().child(text.slice(0, match.start)))
           .child(div().flex_none().max_w_full().truncate().font_semibold().text_color(colors.accent).child(text.slice(match.start, match.end)))
-          .child(div().min_w(0).truncate().child(text.slice(match.end))));
+          .child(div().flex_shrink_1().min_w(0).truncate().child(text.slice(match.end))));
       })).flex_1().min_h(0).track_scroll(this.matchPreviewScroll);
     return v_flex().relative().flex_1().min_h(0).child(list)
       .child(Scrollbar.vertical("swifttree-match-source").absolute().inset_0());

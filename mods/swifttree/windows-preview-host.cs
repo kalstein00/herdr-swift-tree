@@ -245,6 +245,12 @@ internal sealed class SwiftTreePreviewHost : Form
                         if (command.id <= 0 || String.IsNullOrEmpty(command.path)) return;
                         Task.Run(() => ReadPrefix(command, send));
                         break;
+                    case "read-match":
+                        if (command.id <= 0 || command.line < 1 || command.line > Int32.MaxValue - 6 || command.column < 0 ||
+                            String.IsNullOrEmpty(command.path) || String.IsNullOrEmpty(command.version) ||
+                            command.machine != null) return;
+                        Task.Run(() => ReadMatchContext(command, send));
+                        break;
                     case "open":
                         if (command.id <= 0 || String.IsNullOrEmpty(command.path) || String.IsNullOrEmpty(command.version)
                             || String.IsNullOrEmpty(command.prefixHash)) return;
@@ -275,6 +281,24 @@ internal sealed class SwiftTreePreviewHost : Form
             }
         }
         catch (Exception error) { Trace("prefix/unavailable/" + error.GetType().Name); }
+        send(SwiftTreeWindowsLocalService.WireMessage(new { id = command.id, result = result }));
+    }
+
+    private void ReadMatchContext(Request command, Action<byte[]> send)
+    {
+        object result = null;
+        try
+        {
+            using (var file = new SwiftTreePreviewFile(command.path))
+            {
+                if (file.Version != command.version) throw new IOException("Preview file changed.");
+                int startLine = Math.Max(1, command.line - 6);
+                var lines = SwiftTreePreviewText.ReadLines(file, startLine, command.line + 6, command.line, command.column);
+                file.VerifyCompletion(command.path);
+                result = new { startLine = startLine, columns = SwiftTreePreviewText.ContextColumns, lines = lines };
+            }
+        }
+        catch (Exception error) { Trace("match/unavailable/" + error.GetType().Name); }
         send(SwiftTreeWindowsLocalService.WireMessage(new { id = command.id, result = result }));
     }
 
@@ -481,6 +505,8 @@ internal sealed class SwiftTreePreviewHost : Form
     {
         public string action { get; set; }
         public int id { get; set; }
+        public int line { get; set; }
+        public int column { get; set; }
         public string path { get; set; }
         public string name { get; set; }
         public string version { get; set; }

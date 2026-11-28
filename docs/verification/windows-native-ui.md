@@ -267,6 +267,8 @@ Git 검증은 -GitScope를 사용한다. 합성 Git 저장소의 sub/nested에 P
 
 `-ContentSpaceRestore`는 space 복원만 확인한다. 첫 터미널은 `Anchor.txt`가 있는 루트, `-OtherContentSpaceTerminal`은 `Visible.txt`가 있는 필터 검증용 루트로 설정한다. 두 결과를 차례로 보고 첫 space로 돌아왔을 때 `Anchor.txt`가 복원되는지 기준 후보와 설치 후보에서 같은 동작으로 검사한다.
 
+`-ContentDeep`은 별도 탐색 루트의 `ADeep.txt`와 `BDeep.md`를 사용한다. `ADeep.txt`는 첫 줄과 2,400개의 채움 줄로 처음 64 KiB를 지나도록 만든다. 마지막 채움 줄은 2,100,000개의 `q`를 넣어 긴 인접 줄을 검증한다. 그 아래에 `deep before`, 200자의 일반 텍스트가 앞에 붙은 `deepmatch TXTPROOF`, `deep after`를 세 줄에 둔다. `BDeep.md`에는 제목 `# Markdown source`, 앞뒤 문맥, `**deepmatch** MDPROOF`를 둔다. 표준 폭에서 결과를 빨리 교대로 열어 마지막 선택의 원문이 남는지 확인한 뒤 Files 패널을 최소 폭으로 줄인다. 원문 미리보기와 결과 목록의 캡처를 열어 줄 번호, Markdown 기호, 좁은 폭에서 잘려도 보이는 일치 구절을 확인한다.
+
 ## SSH Linux 파일 이름 검색 검증
 
 NTFS 검증과 같은 Alpha 및 Bravo 동명 파일 구조를 SSH Linux에 만든다. 본문 표식은 REMOTE FIRST PREVIEW PROOF와 REMOTE SECOND PREVIEW PROOF다. Git 저장소에 ScopeRemote.txt, .git 내부의 ScopeGit.txt, .gitignore가 무시하는 ScopeIgnored.txt, 외부 디렉터리 심볼릭 링크 아래의 ScopeLink.txt를 둔다. 연결된 Linux space에서 터미널을 포커스하고 windows-file-search.ps1을 -Remote로 실행한다.
