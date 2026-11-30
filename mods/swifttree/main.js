@@ -245,6 +245,14 @@ export default class SwiftTree extends View {
       return Promise.resolve(null);
     }
     const revision = remote?.revision;
+    const pending = folder.request;
+    if (remote && reason !== "open" && pending) {
+      // Let the current listing publish before rechecking the watch sample.
+      return pending.done.then(() => {
+        if (this.root !== root || revision !== remote.revision || !isOpenTreeFolder(folder, root)) return null;
+        return this.loadFolder(folder, cx, reason);
+      });
+    }
     const request = {};
     const ancestors = ancestorDirectoryIds(folder);
     const watch = this.windowsWatches.get(folder);
@@ -255,13 +263,14 @@ export default class SwiftTree extends View {
     folder.request = request;
     folder.listing ??= { status: "loading" };
     const current = () => this.root === root && folder.request === request && isOpenTreeFolder(folder, root);
-    return new Promise(resolve => {
+    request.done = new Promise(resolve => {
       cx.spawn(async cx => {
         const result = await readDirectory(root.machine, folder.path, reason, this.directoryAccess, ancestors);
         if (current() && remote && result.status === "failed") {
           await this.checkRemoteConnection(root, cx, reason === "recovery");
         }
         if (!current()) {
+          if (folder.request === request) folder.request = null;
           resolve(null);
           return;
         }
@@ -290,6 +299,7 @@ export default class SwiftTree extends View {
         cx.notify();
       });
     });
+    return request.done;
   }
 
   stopWindowsWatches() {

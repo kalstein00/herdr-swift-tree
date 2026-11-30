@@ -150,6 +150,18 @@ node --test tests/windows-directory.test.mjs
 
 Agent 레이아웃도 별도로 검증한다. 격리 창에서 `swifttree` 레이아웃을 복제하고 중앙 블록의 내용을 `{ "agent": "focused" }`로 바꾼다. 로컬 space를 활성 상태로 둔 채 `hc run --on <machine> --bg --cwd <remote-folder>`로 별도 pane이 없는 SSH 터미널을 열고, `herdr-app do agent.focus --terminal <address>`로 표시한다. `hc get <address> --json`의 `foreground.cwd`와 SwiftTree 제목을 대조하고 원격 고유 파일을 캡처에서 확인한다. 같은 SSH 터미널에서 `cd`를 실행하고 새 경로와 고유 파일 행을 다시 확인한다.
 
+#### 첫 목록과 변경 감시가 겹치는 경우
+
+시험 전용 Debian 게스트의 SSH 계정에 `~/fixture/Race`, `~/gates`, `~/fixture/Seed.txt`, `~/fixture/Race/Alpha.txt`를 만든다. [검증용 스크립트](../../tests/ssh-folder-open-fixture.sh)를 게스트의 `find`와 `stat`으로 설치한다. 예를 들어 두 이름으로 `/usr/local/bin/`에 설치하고, Herdr core가 실행하는 원격 셸에서 `command -v find`와 `command -v stat`으로 경로를 확인한다. 두 도구는 기본적으로 `/usr/bin/`의 실제 명령을 실행하며 `Race`의 조회에서만 동기화 표식을 남긴다. 시험 후 두 도구를 복구하거나 게스트를 종료한다.
+
+격리 Windows 프로필의 SSH space를 `~/fixture`로 열고 SwiftTree Files 패널을 표시한다. `Race`가 접혀 있어야 한다. 아래 명령에는 격리 프로필을 만든 상위 폴더와 창의 프로세스 ID를 전달한다. 창 크기가 다르면 `-FolderPoint`와 `-PanelCrop`에 실제 좌표를 지정한다.
+
+```powershell
+./tests/windows-ssh-folder-open.ps1 -FixtureRoot $scratch -WindowPid $windowProcess.Id -Machine fixture-ssh
+```
+
+테스트는 `Race`를 클릭한 뒤 변경 감시가 같은 경로의 메타데이터를 읽은 것을 확인하고 첫 목록 요청을 풀어 준다. 두 번째 조회를 보류한 상태에서 `Alpha.txt`가 보이고, `Beta.txt`를 만든 뒤 재조회를 풀어 주면 두 파일이 모두 보여야 한다. 수정 전에는 두 번째 조회를 풀기 전까지 `Loading folder…`가 계속 표시된다. 재실행할 때는 접힌 `Race`, 빈 `~/gates`, `Beta.txt`가 없는 상태로 준비한다.
+
 ## 폴더 선택과 재시작 복원 검증
 
 격리된 프로필에서 폴더가 지정되지 않은 로컬 space와 SSH space를 준비한다. Files를 볼 때는 터미널이 없는 모드 탭을 선택해 각 space의 패널에 **Open folder**가 표시되는지 확인한다. 상단 **+ → Terminal**로 연 터미널의 실제 시작 경로를 각각 기록하고, 폴더 선택과 복원 확인은 모드 탭에서 진행한다.
