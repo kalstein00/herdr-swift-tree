@@ -16,6 +16,8 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\install-
 
 설치 스크립트는 기본 레이아웃을 복제해 **Swifttree** 레이아웃을 만들고 선택합니다. 업데이트할 때는 새 ZIP을 풀고 같은 명령을 실행합니다. Herdr 실행 파일이나 프로필이 기본 경로 밖에 있으면 각각 `-HerdrApp`과 `-AppHome`으로 지정할 수 있습니다. 다운로드한 스크립트 실행이 차단되면 ZIP의 SHA-256을 확인하고, ZIP 속성에서 **차단 해제**를 선택한 뒤 다시 압축을 풉니다.
 
+레이아웃 전환 중 Herdr의 응답이 늦어지면 설치 스크립트는 설치한 파일과 키 설정을 유지하고 활성 레이아웃을 다시 확인합니다. 전환을 확인할 수 없다는 경고가 나오면 Herdr 창이 응답할 때 `Ctrl+Shift+P`를 눌러 **Layout: Swifttree**를 선택합니다. 재설치할 필요는 없습니다.
+
 ## 사용 방법
 
 상단에 **Files** 버튼이 보이지 않으면 Herdr에서 `Ctrl+Shift+P`를 누르고 **Welcome**을 검색해 실행합니다. **Next** → **Not now**로 **Choose your panels** 화면에 이동해 **Files**를 켜고, **Next** → **Done**을 누릅니다. Herdr의 패널 선택이 꺼져 있으면 SwiftTree 설치가 성공해도 버튼이 표시되지 않습니다.

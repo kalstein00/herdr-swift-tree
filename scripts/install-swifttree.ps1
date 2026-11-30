@@ -17,10 +17,19 @@ function Find-LayoutNode($Node, [string]$Id) {
     }
 }
 
-function Invoke-HerdrLayout([string[]]$Arguments) {
-    $process = Start-Process -FilePath $HerdrApp -ArgumentList $Arguments -WindowStyle Hidden -PassThru -Wait
-    if ($process.ExitCode -ne 0) {
-        throw "Herdr $($Arguments -join ' ') failed with exit code $($process.ExitCode)."
+function Invoke-HerdrLayout([string]$Command, [string[]]$Arguments) {
+    $PSNativeCommandUseErrorActionPreference = $false
+    $output = & $HerdrApp do $Command @Arguments | Out-String
+    $code = $LASTEXITCODE
+    if ($Command -eq 'layout.switch' -and $code -in @(0, 1)) {
+        try { $reply = $output | ConvertFrom-Json }
+        catch { $reply = $null }
+        if ($code -eq 0) { return ($reply.ok -is [bool] -and $reply.ok) }
+        # Herdr can still apply a dispatched switch after its reply deadline.
+        if ($reply.error -ceq 'the window did not answer') { return $false }
+    }
+    if ($code -ne 0) {
+        throw "Herdr do $Command $($Arguments -join ' ') failed with exit code $code. $($output.Trim())"
     }
 }
 
@@ -56,7 +65,7 @@ $installComplete = $false
 
 try {
     if (-not (Test-Path -LiteralPath $layoutPath -PathType Leaf)) {
-        Invoke-HerdrLayout @('do', 'layout.clone', '--name', 'main', '--as', 'swifttree')
+        Invoke-HerdrLayout 'layout.clone' @('--name', 'main', '--as', 'swifttree')
         for ($attempt = 0; $attempt -lt 30; $attempt++) {
             if (Test-Path -LiteralPath $layoutPath -PathType Leaf) { break }
             Start-Sleep -Milliseconds 100
@@ -167,7 +176,7 @@ try {
         [IO.File]::Replace($stagedKeys, $keysPath, $previousKeys)
     }
 
-    Invoke-HerdrLayout @('do', 'layout.switch', '--name', 'swifttree')
+    $switchConfirmed = Invoke-HerdrLayout 'layout.switch' @('--name', 'swifttree')
     $installComplete = $true
 }
 catch {
@@ -215,4 +224,17 @@ finally {
     finally {
         $lock.Dispose()
     }
+}
+
+if (-not $switchConfirmed) {
+    try {
+        $status = & $HerdrApp status | Out-String | ConvertFrom-Json
+        $switchConfirmed = $LASTEXITCODE -eq 0 -and $status.layout -ceq 'swifttree'
+    }
+    catch { $switchConfirmed = $false }
+}
+if ($switchConfirmed) {
+    Write-Host 'SwiftTree is installed. Herdr reports that the Swifttree layout is active.'
+} else {
+    Write-Warning 'SwiftTree is installed. Herdr did not confirm the layout switch. Press Ctrl+Shift+P and select Layout: Swifttree.'
 }
