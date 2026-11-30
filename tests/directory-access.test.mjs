@@ -5,7 +5,7 @@ import test from "node:test";
 const source = await readFile(new URL("../mods/swifttree/directory-access.js", import.meta.url), "utf8");
 const endpointKey = "swifttree-directory-endpoint";
 
-async function harness(context, warmup = true) {
+async function harness(context, warmup = true, holdFilenameSearch = false) {
   context.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const shared = new Map();
   const cx = {
@@ -18,10 +18,15 @@ async function harness(context, warmup = true) {
   const launches = [];
   const owners = [];
   const diagnostics = [];
+  const sentSearch = Promise.withResolvers();
   function socket() {
     return {
       write(line) {
         const request = JSON.parse(line);
+        if (holdFilenameSearch && request.kind === "git-prepare") {
+          sentSearch.resolve();
+          return;
+        }
         this.receive({ id: request.id, result: request.kind ? { code: 0 } : { status: "ready" } });
       },
       close() { this.stopReading?.(); },
@@ -48,7 +53,7 @@ async function harness(context, warmup = true) {
       return new Promise(resolve => { connection.stopReading = resolve; });
     },
     recordSshDiagnostic: (stage, outcome) => diagnostics.push({ stage, outcome }),
-    sshDiagnosticsRecording: () => false,
+    sshDiagnosticsRecording: () => holdFilenameSearch && "test-recording",
     windowsServiceStartupTimeout: 35500,
   };
   const moduleSource = source.replace(/^import \{ (.+) \} from ".+";/gm,
@@ -69,8 +74,29 @@ async function harness(context, warmup = true) {
     for (const client of owners) client.close();
     delete globalThis.directoryAccessTestHost;
   });
-  return { access, tick, shared, launches, diagnostics };
+  return { access, tick, shared, launches, diagnostics, searchSent: sentSearch.promise };
 }
+
+test("closing the picker records cancellation before its view is disposed", async context => {
+  const { access, shared, diagnostics, searchSent } = await harness(context, true, true);
+  shared.set(endpointKey, { token: "existing-worker" });
+  const picker = access();
+  const finish = picker.beginFilenameSearch();
+  const search = picker.prepareSearchListing("ssh", "test-scope", [], [], "filename_supplement");
+  await searchSent;
+
+  picker.close();
+  assert.deepEqual(diagnostics.filter(event => event.stage.startsWith("filename_")), [
+    { stage: "filename_search", outcome: "started" },
+    { stage: "filename_supplement", outcome: "started" },
+    { stage: "filename_search", outcome: "cancelled" },
+    { stage: "filename_supplement", outcome: "cancelled" },
+  ]);
+  const count = diagnostics.length;
+  finish("ok");
+  assert.equal(await search, null);
+  assert.equal(diagnostics.length, count);
+});
 
 test("the first SSH read and watch wait for the same running worker launch", async context => {
   const { access, tick, launches } = await harness(context);

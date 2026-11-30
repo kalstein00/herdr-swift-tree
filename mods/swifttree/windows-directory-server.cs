@@ -56,19 +56,36 @@ internal static class SwiftTreeWindowsDirectoryServer
                             gitScopes.ContainsKey(request.scope)) return;
                         var scope = new GitScope(request, core);
                         gitScopes.TryAdd(request.scope, scope);
-                        Reply(request, async () => FormatExec(await scope.Prepared, FilenameOutput.HeaderAndRecords), send);
+                        Reply(request, async () =>
+                        {
+                            var reply = await scope.Prepared;
+                            if (request.Diagnostic != null) request.Diagnostic.Observe(reply);
+                            return FormatExec(reply, FilenameOutput.HeaderAndRecords);
+                        }, send);
                         continue;
                     }
                     if (request.kind == "git-release")
                     {
                         GitScope scope;
-                        if (String.IsNullOrEmpty(request.scope) || !gitScopes.TryGetValue(request.scope, out scope)) continue;
+                        if (String.IsNullOrEmpty(request.scope)) return;
+                        gitScopes.TryGetValue(request.scope, out scope);
                         Reply(request, async () =>
                         {
-                            await scope.Released.Value;
+                            if (scope == null)
+                            {
+                                if (request.Diagnostic != null) request.Diagnostic.result = "skipped";
+                                return true;
+                            }
+                            var reply = await scope.Released.Value;
                             GitScope removed;
                             gitScopes.TryRemove(request.scope, out removed);
-                            return true;
+                            if (scope.CleanupSkipped)
+                            {
+                                if (request.Diagnostic != null) request.Diagnostic.result = "skipped";
+                                return true;
+                            }
+                            if (request.Diagnostic != null) request.Diagnostic.Observe(reply);
+                            return FormatExec(reply, FilenameOutput.None);
                         }, send);
                         continue;
                     }
@@ -210,23 +227,28 @@ internal static class SwiftTreeWindowsDirectoryServer
     private sealed class GitScope
     {
         public readonly Task<SwiftTreeWindowsFramedCore.ExecReply> Prepared;
-        public readonly Lazy<Task> Released;
+        public readonly Lazy<Task<SwiftTreeWindowsFramedCore.ExecReply>> Released;
+        public bool CleanupSkipped { get; private set; }
 
         public GitScope(Request request, SwiftTreeWindowsFramedCore core)
         {
             // The overlay may leave after Git has started writing its chunks.
             // Let preparation settle before deleting the scope, even without a peer.
-            Prepared = core.Exec(request.machine, request.argv, request.timeout, CancellationToken.None);
-            Released = new Lazy<Task>(async () =>
+            Prepared = core.Exec(request.machine, request.argv, request.timeout, CancellationToken.None, request.Diagnostic);
+            Released = new Lazy<Task<SwiftTreeWindowsFramedCore.ExecReply>>(async () =>
             {
                 try
                 {
                     var reply = await Prepared;
-                    if (reply != null && reply.result != null && reply.result.code == 44) return;
+                    if (reply != null && reply.result != null && reply.result.code == 44)
+                    {
+                        CleanupSkipped = true;
+                        return null;
+                    }
                 }
                 catch (Exception) { }
-                try { await core.Exec(request.machine, request.cleanup, 30, CancellationToken.None); }
-                catch (Exception) { }
+                try { return await core.Exec(request.machine, request.cleanup, 30, CancellationToken.None); }
+                catch (Exception) { return null; }
             });
         }
     }

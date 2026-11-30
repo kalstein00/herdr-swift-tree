@@ -85,3 +85,30 @@ test("one Core handshake uses its producer timestamp even when seen by multiple 
     timestamp: happenedAt, stage: "core_connect", outcome: "ready", elapsedMs: 9, pid: 42,
   }]);
 });
+
+test("filename search diagnostics keep timing and omit command arguments and paths", async () => {
+  const { sdk, fileText } = await harness();
+  sdk.setSshDiagnosticsEnabled(true);
+  const details = { client: "abc123", request: 7, path: "/synthetic/private", argv: ["synthetic-token"] };
+  sdk.recordSshDiagnostic("filename_scan", "started", details);
+  sdk.recordSshDiagnostic("filename_scan", "command-timeout", { ...details, elapsedMs: 30000 });
+  const records = (await sdk.readSshDiagnostics()).trim().split("\n").slice(1).map(JSON.parse);
+  assert.deepEqual(records.map(({ timestamp, ...record }) => record), [
+    { stage: "filename_scan", outcome: "started", client: "abc123", request: 7 },
+    { stage: "filename_scan", outcome: "command-timeout", client: "abc123", request: 7, elapsedMs: 30000 },
+  ]);
+  await sdk.setSshDiagnosticsEnabled(false);
+  sdk.recordSshDiagnostic("filename_page", "started", details);
+  assert.doesNotMatch(fileText(), /synthetic|filename_page/);
+});
+
+test("disabling diagnostics discards filename events awaiting the Files view", async () => {
+  const { sdk, fileText } = await harness();
+  sdk.setSshDiagnosticsEnabled(true);
+  await sdk.readSshDiagnostics();
+  const before = fileText();
+  sdk.recordSshDiagnostic("filename_search", "cancelled", { client: "abc123", request: 7 });
+  await sdk.setSshDiagnosticsEnabled(false);
+  sdk.flushSshFilenameDiagnostics();
+  assert.equal(await sdk.readSshDiagnostics(), before);
+});

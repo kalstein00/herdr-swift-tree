@@ -2,14 +2,16 @@ import { appHome, readTextFile, setShared, shared, writeTextFile } from "herdr";
 
 const recordingKey = "swifttree-ssh-diagnostics-recording";
 const writeErrorKey = "swifttree-ssh-diagnostics-write-error";
+const filenameEventsPendingKey = "swifttree-ssh-diagnostics-filename-events-pending";
 export const sshDiagnosticsFilename = "swifttree-ssh-diagnostics.jsonl";
 const maxEvents = 512;
 const stages = new Set([
   "recording", "pid_lookup", "directory_worker", "worker_attach", "core_connect", "folder_read",
   "watch_sample", "watch_state", "machine_probe",
+  "filename_search", "filename_scan", "filename_supplement", "filename_fallback", "filename_page", "filename_cleanup",
 ]);
 const outcomes = new Set([
-  "enabled", "ready", "cancelled", "invalid-reply", "launch-failed", "endpoint-timeout",
+  "enabled", "ready", "started", "cancelled", "skipped", "search-failed", "invalid-reply", "launch-failed", "endpoint-timeout",
   "attach-timeout", "bridge-unavailable", "busy", "write-failed", "disconnected", "timeout",
   "executable-unavailable", "process-start-failed", "hello-no-reply", "hello-timeout", "hello-rejected", "connection-closed",
   "ok", "exit", "rpc-error", "no-reply", "command-timeout", "truncated", "worker-error",
@@ -22,6 +24,7 @@ const rpcKinds = new Set([
 ]);
 let writes = Promise.resolve();
 let stopping = null;
+let filenameEvents = [];
 
 export function sshDiagnosticsRecording() {
   return shared(recordingKey);
@@ -43,6 +46,8 @@ export function setSshDiagnosticsEnabled(enabled) {
     return;
   }
   if (!sshDiagnosticsRecording()) return;
+  filenameEvents = [];
+  if (shared(filenameEventsPendingKey)) setShared(filenameEventsPendingKey, null);
   // Stop accepting events, then let a submitted native write finish before showing Off.
   stopping = writes.then(() => {
     stopping = null;
@@ -88,6 +93,29 @@ export function recordSshDiagnostic(stage, outcome, details = {}) {
   if (!recording) return;
   const entry = safeEntry({ ...details, timestamp: details.timestamp ?? new Date().toISOString(), stage, outcome });
   if (!entry) return;
+  if (stage.startsWith("filename_")) {
+    filenameEvents.push({ entry, recording });
+    if (filenameEvents.length > maxEvents) filenameEvents.shift();
+    if (!shared(filenameEventsPendingKey)) setShared(filenameEventsPendingKey, true);
+    return;
+  }
+  append(entry, recording);
+}
+
+// Search overlays can be destroyed with an async file write still pending.
+// Submit these writes from the Files pane or its warmup view.
+export function flushSshFilenameDiagnostics() {
+  if (!filenameEvents.length) return;
+  const pending = filenameEvents;
+  filenameEvents = [];
+  setShared(filenameEventsPendingKey, null);
+  const recording = sshDiagnosticsRecording();
+  for (const event of pending) {
+    if (event.recording === recording) append(event.entry, recording);
+  }
+}
+
+function append(entry, recording) {
   const path = logPath();
   // Herdr compares the old text when saving. Retry when another view appended first.
   writes = writes.then(async () => {
@@ -97,9 +125,9 @@ export function recordSshDiagnostic(stage, outcome, details = {}) {
         if (sshDiagnosticsRecording() !== recording) return;
         const records = entries(previous);
         // Several views may observe the same handshake in different requests.
-        if (stage === "core_connect" && entry.pid !== undefined && records.some(record =>
-          record.stage === stage && record.timestamp === entry.timestamp &&
-          record.pid === entry.pid && record.outcome === outcome)) return;
+        if (entry.stage === "core_connect" && entry.pid !== undefined && records.some(record =>
+          record.stage === entry.stage && record.timestamp === entry.timestamp &&
+          record.pid === entry.pid && record.outcome === entry.outcome)) return;
         records.push(entry);
         records.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
         await writeTextFile(path, encode(records.slice(-maxEvents)), previous);
@@ -122,6 +150,7 @@ export function recordSshCoreConnection({ connection, connectPid, handshakeMs, c
 }
 
 export async function readSshDiagnostics() {
+  flushSshFilenameDiagnostics();
   await writes;
   return encode(entries(await readTextFile(logPath())));
 }

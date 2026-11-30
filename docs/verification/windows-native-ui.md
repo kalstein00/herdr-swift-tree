@@ -306,9 +306,13 @@ Git 검증은 -GitScope를 사용한다. 합성 Git 저장소의 sub/nested에 P
 
 ## SSH Linux 파일 이름 검색 검증
 
-VS Code Remote SSH는 원격 검색 엔진에서 `rg --files`를 실행하고 새 검색 캐시가 준비될 때까지 이전 캐시를 사용한다. SwiftTree도 서버에서 `rg --files`로 열거하고 같은 SSH 탐색 루트의 마지막 목록으로 먼저 검색한다. Herdr 상주 연결의 응답 크기 한도에 맞춰 NUL로 구분한 경로를 페이지로 전송한다. SwiftTree의 기존 범위를 유지하기 위해 디렉터리 링크 없이 물리 폴더를 탐색하고, 일반 파일 링크와 Git이 추적 중인 무시 항목을 같은 원격 요청에서 보완한다. 서버의 ripgrep이 필요한 옵션을 지원하지 않으면 기존 GNU `find` 열거로 전환한다. [VS Code 원격 검색](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/api/node/extHostSearch.ts#L86-L103) · [VS Code 파일 열거와 링크 설정](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/services/search/node/ripgrepFileSearch.ts#L27-L78) · [VS Code 캐시 교체](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/contrib/search/common/cacheState.ts#L16-L81)
+VS Code Remote SSH는 원격 검색 엔진에서 `rg --files`를 실행하고 새 검색 캐시가 준비될 때까지 이전 캐시를 사용한다. SwiftTree도 서버에서 `rg --files`로 열거하고 같은 SSH 탐색 루트의 마지막 목록으로 먼저 검색한다. Herdr 상주 연결의 응답 크기 한도에 맞춰 NUL로 구분한 경로를 페이지로 전송한다. 기본 결과를 먼저 표시한 뒤, 같은 상주 연결에서 디렉터리 링크를 따라가지 않고 일반 파일 링크와 Git이 추적 중인 무시 항목을 확인한다. 서버의 ripgrep이 필요한 옵션을 지원하지 않으면 기존 GNU `find` 열거로 전환한다. [VS Code 원격 검색](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/api/node/extHostSearch.ts#L86-L103) · [VS Code 파일 열거와 링크 설정](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/services/search/node/ripgrepFileSearch.ts#L27-L78) · [VS Code 캐시 교체](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/contrib/search/common/cacheState.ts#L16-L81)
 
 SSH Git 루트에 `ATarget/BatchNeedleProof.txt`와 `ZScope0001`부터 `ZScope0600`까지 하위 폴더를 둔다. `Ctrl+P`에 `batchneedleproof`를 입력해 첫 결과를 확인한다. 검색을 닫고 파일 이름을 바꾼 뒤, 다음 열거의 `split` 응답을 보류하고 같은 검색을 연다. 보류 중에는 이전 파일명이 표시되고, 보류를 풀면 새 파일명만 표시되어야 한다. 다른 탐색 루트로 바꿔 이전 결과가 섞이지 않는지 확인한다. 실행한 `rg --files` 횟수, `folder_read` 이벤트와 Windows 작업자의 Core 자식 프로세스 시작 이벤트를 함께 기록한다.
+
+일반 파일, 파일 링크, Git이 추적하는 무시 파일에 공통 검색어를 넣는다. 파일 링크를 찾는 GNU `find -xtype f` 호출만 보류한 상태에서 `Ctrl+P`로 검색한다. 일반 파일은 보류 중에 나타나고 파일 링크와 추적 파일은 보류를 풀었을 때 추가돼야 한다. 진단 로그에서 `filename_scan/ok`와 `filename_supplement/started` 순서를 확인하고, 로그에 합성 경로나 검색어가 포함되지 않는지 확인한다.
+
+캐시를 한 번 채운 뒤 보완 검색만 보류하고 같은 루트에서 파일 링크를 다시 검색한다. 보류 중에도 기존 링크가 보이고 `Esc`로 닫았다 다시 열었을 때도 링크가 보여야 한다. 보류를 풀어 해당 임시 목록이 정리되는지 확인한다. 별도 실행에서는 기본 목록의 정리만 보류하고 보완 결과와 `filename_search/ok`가 먼저 도착하는지 확인한다. 읽을 수 없는 하위 폴더만 있는 탐색 루트에서는 목록 읽기 실패 안내와 `filename_search/search-failed`를 확인한다.
 
 권한 없는 하위 폴더와 읽을 수 있는 형제 파일, Git 인덱스에 추가한 뒤 무시 규칙을 적용한 파일, 일반 파일 링크와 디렉터리 링크를 둔다. 검색 결과에서 읽을 수 있는 파일과 추적 파일 및 일반 파일 링크를 확인하고 각 결과의 미리보기 본문을 대조한다. 디렉터리 링크 아래의 결과와 무시된 미추적 파일은 제외돼야 한다. 잘못된 UTF-8 바이트가 있는 이름과 실제 U+FFFD 문자가 들어 있는 이름을 같은 폴더에 두고, 올바른 이름만 검색에 나타나 해당 본문을 여는지 확인한다.
 

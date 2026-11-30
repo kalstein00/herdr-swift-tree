@@ -41,6 +41,8 @@ export function createDirectoryAccess(cx, role) {
   const owner = role === "warmup";
   const client = Math.random().toString(36).slice(2, 12);
   let nextRequest = 0;
+  const searchCleanups = new Set();
+  let finishFilenameSearch;
   let lastConnect;
   let lastWatch;
   let active = null;
@@ -116,7 +118,7 @@ export function createDirectoryAccess(cx, role) {
         } else if (published && worker?.token === published.token) setShared(endpointKey, null);
         active = null;
         ready(null);
-        for (const receive of pending.values()) receive(null, null, "disconnected");
+        for (const receive of pending.values()) receive(null, null, closed ? "cancelled" : "disconnected");
         socket?.close();
         startup = null;
         if (owner && !closed) {
@@ -152,11 +154,15 @@ export function createDirectoryAccess(cx, role) {
       }
       recordSshDiagnostic(stage, status, { client, request: id, elapsedMs: Date.now() - started, exitCode, rpcKind });
     };
+    if (stage?.startsWith("filename_")) record("started");
     const connecting = active ?? start();
     // Local reads have their own native fallback while the core starts.
     if (!request.kind && !request.machine && !active && !shared(endpointKey)?.token) return null;
     const connection = await connecting;
-    if (closed || search?.cancelled) return cancelled;
+    if (closed || search?.cancelled) {
+      record("cancelled");
+      return cancelled;
+    }
     if (!connection || connection.pending.size >= 32) {
       record(connection ? "busy" : "bridge-unavailable");
       return null;
@@ -183,7 +189,8 @@ export function createDirectoryAccess(cx, role) {
         pending.delete(id);
         expiry.cancel();
         search?.pending.delete(cancelSearch);
-        record(outcome ?? (result === null ? "no-reply" : "ok"), diagnostic);
+        record(closed ? "cancelled" : outcome ?? (result === null ? "no-reply" : "ok"),
+          closed ? null : diagnostic);
         resolve(closed ? cancelled : result);
       });
       search?.pending.add(cancelSearch);
@@ -217,16 +224,45 @@ export function createDirectoryAccess(cx, role) {
       },
     };
   };
-  requestDirectory.prepareSearchListing = (machine, scope, argv, cleanup) =>
-    requestDirectory({ kind: "git-prepare", machine, scope, argv, cleanup, timeout: commandTimeout / 1000 });
+  requestDirectory.prepareSearchListing = (machine, scope, argv, cleanup, stage) =>
+    requestDirectory({ kind: "git-prepare", machine, scope, argv, cleanup, timeout: commandTimeout / 1000 },
+      commandTimeout, null, stage);
   requestDirectory.readSearchPage = (machine, path) =>
-    requestDirectory({ kind: "search-page", machine, argv: ["cat", path], timeout: commandTimeout / 1000 });
-  requestDirectory.releaseSearchListing = scope => requestDirectory({ kind: "git-release", scope });
+    requestDirectory({ kind: "search-page", machine, argv: ["cat", path], timeout: commandTimeout / 1000 },
+      commandTimeout, null, "filename_page");
+  requestDirectory.releaseSearchListing = scope => {
+    const cleanup = requestDirectory({ kind: "git-release", scope }, commandTimeout, null, "filename_cleanup");
+    searchCleanups.add(cleanup);
+    const retire = () => searchCleanups.delete(cleanup);
+    void cleanup.then(retire, retire);
+  };
+  requestDirectory.waitForSearchCleanup = () => Promise.allSettled(searchCleanups);
+  requestDirectory.beginFilenameSearch = () => {
+    const recording = sshDiagnosticsRecording();
+    if (!recording) return () => {};
+    const started = Date.now();
+    const request = ++nextRequest;
+    recordSshDiagnostic("filename_search", "started", { client, request });
+    const finish = outcome => {
+      if (finishFilenameSearch !== finish) return;
+      finishFilenameSearch = null;
+      if (sshDiagnosticsRecording() === recording) {
+        recordSshDiagnostic("filename_search", outcome, { client, request, elapsedMs: Date.now() - started });
+      }
+    };
+    finishFilenameSearch = finish;
+    return finish;
+  };
   requestDirectory.machines = () => requestDirectory({ kind: "machines" }, 3000, null, "machine_probe");
   requestDirectory.close = () => {
+    if (closed) return;
     closed = true;
+    finishFilenameSearch?.("cancelled");
     if (ownedLaunchId && shared(endpointKey)?.launchId === ownedLaunchId) setShared(endpointKey, null);
-    active?.socket.close();
+    if (active) {
+      for (const receive of active.pending.values()) receive(null, null, "cancelled");
+      active.socket.close();
+    }
   };
   return requestDirectory;
 }

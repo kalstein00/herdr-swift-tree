@@ -6,7 +6,7 @@ import { createDirectoryAccess } from "./directory-access.js";
 import { FileSearchView, contentSearchRequest, filenameReturnTarget, filesVisible, revealFiles, searchSelectionKey } from "./file-search-view.js";
 import { readLinuxDirectory } from "./linux-directory.js";
 import { readLinuxMachineState, readLinuxWatch, reconcileLinuxWatch } from "./linux-watch.js";
-import { recordSshDiagnostic } from "./ssh-diagnostics.js";
+import { flushSshFilenameDiagnostics, recordSshDiagnostic } from "./ssh-diagnostics.js";
 import { SshDiagnosticsView } from "./ssh-diagnostics-view.js";
 import { ancestorDirectoryIds, isOpenTreeFolder, makeEntry, openedTreeFolders, releaseEntry, retainEntry, setFolderListing, setFolderOpen } from "./tree-folders.js";
 import { treeRows } from "./tree-rows.js";
@@ -851,6 +851,7 @@ export default class SwiftTree extends View {
   render(cx) {
     if (this.sshDiagnostics) return this.sshDiagnostics.render();
     if (this.fileSearch) return this.fileSearch.render(cx);
+    if (!checking()) flushSshFilenameDiagnostics();
     if (this.previewWarmup) return div();
     this.syncRoot(cx);
     if (this.contentSearch && shared(contentSearchRequest) && !this.contentSearchPending) {

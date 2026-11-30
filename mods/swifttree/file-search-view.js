@@ -102,36 +102,48 @@ export class FileSearchView {
     const current = () => this.root === root && this.resolveRoot()?.key === root.key;
     cx.spawn(async cx => {
       let access;
+      let finishSearch;
+      let outcome = "cancelled";
       try {
         if (!current()) return;
         access = createDirectoryAccess(cx);
         this.access = access;
-        const publish = (files, complete) => {
-          if (root.machine) {
-            if (complete) lastLinuxFileList = { key: root.key, files };
-            else if (cached) return;
-          }
+        const showFiles = files => {
           this.files = files;
           this.refresh();
           cx.notify();
         };
         if (root.machine) {
-          await collectLinuxFiles(access, root.folder, root.machine, current, publish);
+          finishSearch = access.beginFilenameSearch();
+          const files = await collectLinuxFiles(access, root.folder, root.machine, current, files => {
+            if (!cached?.length) return showFiles(files);
+            const paths = new Set(files.map(file => file.path));
+            showFiles([...files, ...cached.filter(file => !paths.has(file.path))]);
+          });
+          if (!current()) return;
+          lastLinuxFileList = { key: root.key, files };
+          showFiles(files);
+          outcome = "ok";
         } else {
           const readDirectory = (path, descendant) => readWindowsDirectory(exec, appHome(), path,
             descendant ? "search-child" : "search", access, descendant ? root.folder : "");
           const readGitScope = folder => windowsGitSearchScope(exec, windowsHelperPath(appHome()), appHome(), folder, current);
-          await collectWindowsFiles(root.folder, readDirectory, current, publish, readGitScope);
+          await collectWindowsFiles(root.folder, readDirectory, current, showFiles, readGitScope);
         }
       } catch {
-        if (current()) this.failed = true;
+        if (current()) {
+          this.failed = true;
+          outcome = "search-failed";
+        }
       } finally {
-        access?.close();
-        if (this.access === access) this.access = null;
+        finishSearch?.(current() ? outcome : "cancelled");
         if (current()) {
           this.loading = false;
           cx.notify();
         }
+        if (root.machine) await access?.waitForSearchCleanup();
+        access?.close();
+        if (this.access === access) this.access = null;
       }
     });
   }

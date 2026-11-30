@@ -122,8 +122,19 @@ case "$status" in
     0|1|2) ;;
     *) exit 1 ;;
 esac
+empty_after_error=false
+if [ "$status" -eq 2 ] && [ ! -s "$2/paths" ]; then empty_after_error=true; fi
+${splitLinuxSearchPaths}
+printf '{"chunks":%s,"emptyAfterError":%s}\n' "$count" "$empty_after_error"
+${inlineFirstSearchPage}
+`;
+
+const prepareRipgrepSupplement = String.raw`
+cd -P "$1" || exit 1
+[ -r . ] && [ -x . ] || exit 1
+${prepareLinuxSearchScratch}
+: > "$2/paths" || exit 1
 ${includeFilesSkippedByRipgrep}
-if [ "$status" -eq 2 ] && [ ! -s "$2/paths" ]; then exit 1; fi
 ${splitLinuxSearchPaths}
 printf '{"chunks":%s}\n' "$count"
 ${inlineFirstSearchPage}
@@ -166,12 +177,12 @@ find "$1" -maxdepth 1 -type f \( -name 'paths' -o -name 'chunk-*' -o -name 'supp
 rmdir -- "$1"
 `;
 
-async function withLinuxSearchPages(access, root, machine, prepare, consume) {
+async function withLinuxSearchPages(access, root, machine, prepare, stage, consume) {
   const scratch = `/tmp/.swifttree-search-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   try {
     const result = await access.prepareSearchListing(machine, scratch,
       ["sh", "-c", prepare, "swifttree", root, scratch],
-      ["sh", "-c", clearLinuxSearchScratch, "swifttree", scratch]);
+      ["sh", "-c", clearLinuxSearchScratch, "swifttree", scratch], stage);
     if (result?.code === 44 || result?.code === 45) return null;
     if (result?.code !== 0) throw new Error(result?.error || "Remote file enumeration did not complete.");
     const headerEnd = result.stdout.indexOf("\n");
@@ -187,24 +198,23 @@ async function withLinuxSearchPages(access, root, machine, prepare, consume) {
       return reply.stdout;
     });
   } finally {
-    await access.releaseSearchListing(scratch);
+    access.releaseSearchListing(scratch);
   }
 }
 
 function linuxGitSearchScope(access, root, machine, current) {
-  return withLinuxSearchPages(access, root, machine, prepareLinuxGitScope,
+  return withLinuxSearchPages(access, root, machine, prepareLinuxGitScope, "filename_fallback",
     ({ chunks, ignoreCase }, read) => readGitScope(chunks, ignoreCase, read, current));
 }
 
-async function publishLinuxPages(chunks, read, current, publish, addRecords) {
-  const files = [];
-  if (chunks === 0 && current()) publish(files, true);
+async function publishLinuxPages(chunks, read, current, publish, addRecords, files = []) {
   for (let index = 0; index < chunks && current(); index++) {
     const page = await read(index);
-    if (!current()) return;
+    if (!current()) break;
     await addRecords(searchRecords(page), files);
-    if (current()) publish(files, index + 1 === chunks);
+    if (current()) publish(files);
   }
+  return files;
 }
 
 function linuxSearchPath(prefix, relative) {
@@ -216,23 +226,37 @@ function linuxSearchPath(prefix, relative) {
 
 export async function collectLinuxFiles(access, root, machine, current, publish) {
   if (root.split("/").includes(".git")) {
-    if (current()) publish([], true);
-    return;
+    return [];
   }
   const prefix = folderPrefix(root, "/");
   const seen = new Set();
-  const listed = await withLinuxSearchPages(access, root, machine, prepareRipgrepFileList,
-    ({ chunks }, read) => publishLinuxPages(chunks, read, current, publish, (records, files) => {
-      for (const relative of records) {
-        const file = linuxSearchPath(prefix, relative);
-        if (!file || seen.has(relative)) continue;
-        seen.add(relative);
-        files.push(file);
-      }
-    }));
-  if (listed === null && current()) {
-    await collectLinuxFilesWithoutRipgrep(access, root, machine, current, publish);
-  }
+  const addPaths = (records, files) => {
+    for (const relative of records) {
+      const file = linuxSearchPath(prefix, relative);
+      if (!file || seen.has(relative)) continue;
+      seen.add(relative);
+      files.push(file);
+    }
+  };
+  let emptyAfterError = false;
+  const listed = await withLinuxSearchPages(access, root, machine, prepareRipgrepFileList, "filename_scan",
+    (metadata, read) => {
+      emptyAfterError = metadata.emptyAfterError === true;
+      return publishLinuxPages(metadata.chunks, read, current, publish, addPaths);
+    });
+  if (!current()) return;
+  if (listed === null) return collectLinuxFilesWithoutRipgrep(access, root, machine, current, publish);
+
+  // Physical file-link discovery can be slow even where ripgrep prunes the tree.
+  // Let the picker display the ripgrep results before probing for links.
+  const augmented = await withLinuxSearchPages(access, root, machine, prepareRipgrepSupplement, "filename_supplement",
+    ({ chunks }, read) => publishLinuxPages(chunks, read, current, files => {
+      if (files.length > listed.length) publish(files);
+    }, addPaths, [...listed]));
+  if (!current()) return;
+  if (augmented === null) return collectLinuxFilesWithoutRipgrep(access, root, machine, current, publish);
+  if (emptyAfterError && !augmented.length) throw new Error("Remote file enumeration did not complete.");
+  return augmented;
 }
 
 async function collectLinuxFilesWithoutRipgrep(access, root, machine, current, publish) {
@@ -240,7 +264,7 @@ async function collectLinuxFilesWithoutRipgrep(access, root, machine, current, p
   if (!current()) return;
   const folders = new Map([["", { scope: gitScope, offset: 0 }]]);
   const prefix = folderPrefix(root, "/");
-  await withLinuxSearchPages(access, root, machine, prepareLinuxFileList,
+  return withLinuxSearchPages(access, root, machine, prepareLinuxFileList, "filename_fallback",
     ({ chunks }, read) => publishLinuxPages(chunks, read, current, publish, async (records, files) => {
       for (const record of records) {
         const directory = record[0] === "d";
