@@ -322,3 +322,15 @@ NTFS와 SSH Git 트리의 각 루트에 MeasureNeedleA.txt와 RefreshProof.txt�
 - `-SshBridgeRegression concurrency -SshBridgeMachine <머신>`에는 `holdneedle1`, `holdneedle2`, `holdneedle3` 인자가 들어온 `rg` 호출에만 적용되는 실행기를 사용한다. `~/bridge-gates/<검색어>`에 실행기의 PID를 쓰고 `release-rg`를 기다린 뒤 실제 `rg`에 인자를 전달한다. 세 검색이 실제로 시작된 뒤에도 열린 폴더에 만든 `PressureWatchProof.txt`가 나타나고, 세 번째 검색을 풀기 전에 입력한 `latestbridgeproof`가 결과를 표시해야 한다. 대체된 세 실행기의 PID도 모두 종료됐는지 확인한다.
 
 Windows 프로세스 시작 이벤트를 수집할 때는 이미 상주 연결이 준비된 뒤 두 시나리오의 시작과 끝을 기록한다. 격리 Herdr 창 또는 SwiftTree 작업자에서 시작한 `hc.exe`, `herdr-core.exe`, `ssh.exe`를 확인한다. Herdr 기본 사이드바의 머신 목록 조회와 Herdr의 Git 브랜치 조회는 명령줄과 부모 PID로 식별한다. 검증 후 격리 계정의 실행기를 제거한다.
+
+## SSH 진단 설정 검증
+
+VS Code는 **Remote-SSH: Show Log**로 원격 연결 로그 채널을 연다. SwiftTree는 Files의 별도 설정창에서 기록을 켜고 지정된 진단 필드만 저장하거나 복사할 수 있게 한다. [VS Code Remote–SSH 진단](https://code.visualstudio.com/docs/remote/troubleshooting#reporting-issues)
+
+3561×1825 격리 Windows Herdr 창에서 SSH 탐색 루트와 오른쪽 Files 패널을 표시한다. 새 프로필에서 일반 폴더 조회와 감시가 이뤄진 뒤 `swifttree-ssh-diagnostics.jsonl`이 아직 없는지 확인한다. `-SshDiagnostics -SshDiagnosticsAction enable`로 **SSH 진단**을 열고 기본 꺼짐 상태와 켜기 동작을 확인한다.
+
+같은 프로필로 Herdr를 다시 연다. 격리 Debian 게스트의 합성 폴더에서 `find` 열거와 감시 셸의 `stat` 호출에 각각 실패를 주입한다. 두 오류가 표시되면 주입을 끝내고 새 파일을 만들어 목록과 감시가 복구되는지 확인한다. 같은 JSONL에서 `pid_lookup`, `core_connect`, `folder_read`, `watch_sample`, `watch_state`가 시간순으로 기록되는지 확인한다. 합성 경로·머신 이름·파일 내용·오류 메시지에 넣은 표식이 로그에 남지 않아야 한다.
+
+`-SshDiagnostics -SshDiagnosticsAction disable`로 다시 연 설정창의 켜짐 상태, 로그 복사, 기록 끄기를 확인한다. 이후 SSH에서 목록 조회와 감시가 실행돼도 로그 파일의 SHA-256이 유지되는지 확인한다.
+
+로그 쓰기 중 끄기를 검증할 때는 이미 요청된 로컬 쓰기를 보류한다. **진단 기록 중지 중…**이 표시되고 새 이벤트가 차단되는지 확인한다. 쓰기를 풀면 **진단 기록 꺼짐**이 표시되고, 이후 로그 파일이 바뀌지 않아야 한다. 연결 시각을 검증할 때는 새 Herdr 세션에서 첫 SSH 조회와 감시 응답을 보류한다. 응답을 푼 뒤 `core_connect`의 시각이 보류를 확인한 시각보다 늦지 않은지 확인하고, 같은 연결을 파일 이름 검색에서 사용해도 같은 준비 이벤트가 추가되지 않는지 확인한다.

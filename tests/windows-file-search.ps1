@@ -23,6 +23,8 @@
     [switch]$ContentSshClickPreview,
     [switch]$ContentSshDelay,
     [switch]$ContentSshSuperseded,
+    [switch]$SshDiagnostics,
+    [ValidateSet('inspect', 'enable', 'disable')][string]$SshDiagnosticsAction = 'inspect',
     [ValidateSet('cleanup', 'concurrency')][string]$SshBridgeRegression,
     [string]$SshBridgeMachine,
     [string]$AlternateContentPane,
@@ -123,6 +125,39 @@ if ($before.layout -ne 'swifttree' -or !$before.focused_pane -or
 $listing = & $app ls | Out-String | ConvertFrom-Json
 $activeSpace = $listing.spaces | Where-Object active
 $activeTab = $activeSpace.tabs | Where-Object active
+
+if ($SshDiagnostics) {
+    Assert-HerdrText 'ssh-diagnostics-entry' @(2985, 73, 550, 65) @('SSH 진단') -Scale 2
+    $dialog = @(1395, 635, 770, 535)
+    Send-HerdrKeys @('click=3350,108')
+    Assert-HerdrText 'ssh-diagnostics-dialog' $dialog @('SSH 진단 설정', 'swifttree-ssh-diagnostics.jsonl')
+    if ($SshDiagnosticsAction -eq 'enable') {
+        Assert-HerdrText 'ssh-diagnostics-off' $dialog @('꺼짐')
+        Send-HerdrKeys @('click=2044,903')
+        Assert-HerdrText 'ssh-diagnostics-enabled' $dialog @('켜짐')
+    }
+    if ($SshDiagnosticsAction -eq 'disable') {
+        Assert-HerdrText 'ssh-diagnostics-restored' $dialog @('켜짐')
+        $previousClipboard = Get-Clipboard -Raw
+        try {
+            Send-HerdrKeys @('click=2044,1060')
+            Assert-HerdrText 'ssh-diagnostics-copied' $dialog @('로그를 복사')
+            $copied = Get-Clipboard -Raw
+            $records = @($copied.Trim() -split '\r?\n' | ConvertFrom-Json)
+            if (!($records | Where-Object stage -eq 'pid_lookup')) {
+                throw 'Clipboard is missing the recorded Core PID lookup.'
+            }
+        } finally {
+            if ($null -ne $previousClipboard) { Set-Clipboard -Value $previousClipboard }
+        }
+        Send-HerdrKeys @('1b')
+        Send-HerdrKeys @('click=3350,108')
+        Send-HerdrKeys @('click=2044,903')
+        Assert-HerdrText 'ssh-diagnostics-disabled' $dialog @('꺼짐')
+    }
+    Send-HerdrKeys @('1b')
+    return
+}
 
 if ($SshBridgeRegression) {
     if (!$SshBridgeMachine -or $activeSpace.machine -ne $SshBridgeMachine) {

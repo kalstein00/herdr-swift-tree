@@ -58,7 +58,9 @@ export async function readLinuxWatch(exec, machine, folders, previous, current) 
     ], { on: machine, timeout: 8000 });
     const rows = stdout.trimEnd().split("\n");
     if (code !== 0 || rows.length !== batch.length || rows.some(row => !/^(?:[0-9]+:[0-9]+:.+|\?)$/.test(row))) {
-      throw new Error("Could not watch remote folder metadata.");
+      const error = new Error("Could not watch remote folder metadata.");
+      if (code === 0) error.code = "invalid-sample";
+      throw error;
     }
     batch.forEach((folder, index) => fingerprints.set(folder, rows[index]));
   }

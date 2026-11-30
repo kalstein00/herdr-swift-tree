@@ -1,11 +1,13 @@
 import { View, div } from "gpui-kit";
 import { Button, Editor, EditorState, h_flex, Input, InputState, Scrollbar, v_flex, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { appHome, checking, exec, focused, layout, nextCommand, pickFolder, props, run, setShared, shared, spaces, terminals, theme } from "herdr";
+import { appHome, checking, exec, focused, layout, nextCommand, openOverlay, pickFolder, props, run, setShared, shared, spaces, terminals, theme } from "herdr";
 import { ContentSearchView } from "./content-search-view.js";
 import { createDirectoryAccess } from "./directory-access.js";
 import { FileSearchView, contentSearchRequest, filenameReturnTarget, filesVisible, revealFiles, searchSelectionKey } from "./file-search-view.js";
 import { readLinuxDirectory } from "./linux-directory.js";
 import { readLinuxMachineState, readLinuxWatch, reconcileLinuxWatch } from "./linux-watch.js";
+import { recordSshDiagnostic } from "./ssh-diagnostics.js";
+import { SshDiagnosticsView } from "./ssh-diagnostics-view.js";
 import { ancestorDirectoryIds, isOpenTreeFolder, makeEntry, openedTreeFolders, releaseEntry, retainEntry, setFolderListing, setFolderOpen } from "./tree-folders.js";
 import { treeRows } from "./tree-rows.js";
 import { readWindowsDirectory } from "./windows-directory.js";
@@ -87,6 +89,10 @@ function readDirectory(machine, folder, reason, access, ancestors) {
 export default class SwiftTree extends View {
   init(viewProps, cx) {
     const config = props() ?? viewProps;
+    if (config?.overlay && config.role === "ssh-diagnostics") {
+      this.sshDiagnostics = new SshDiagnosticsView(config.overlay);
+      return;
+    }
     if (config?.overlay && !checking()) {
       this.fileSearch = new FileSearchView(config.overlay, () => {
         const space = activeSpace();
@@ -419,7 +425,7 @@ export default class SwiftTree extends View {
             previous.clear();
             revision = remote.revision;
           }
-          const result = await readLinuxWatch(this.directoryAccess.exec, root.machine, openedTreeFolders(root), previous, current);
+          const result = await readLinuxWatch(this.directoryAccess.watch, root.machine, openedTreeFolders(root), previous, current);
           if (!current() || !result) return;
           if (revision !== remote.revision) continue;
           const { fingerprints, longPoll } = result;
@@ -439,8 +445,9 @@ export default class SwiftTree extends View {
           }
           this.setWatchUnavailable(root, failed, cx);
           if (failed || !longPoll) await new Promise(resolve => cx.timer.after(failed ? 250 : 100, resolve));
-        } catch {
+        } catch (error) {
           if (!current()) return;
+          if (error?.code === "invalid-sample") recordSshDiagnostic("watch_sample", "invalid-sample");
           previous.clear();
           const state = await this.checkRemoteConnection(root, cx);
           if (!current()) return;
@@ -462,6 +469,7 @@ export default class SwiftTree extends View {
     remote.revision++;
     if (remote.offline) return state;
     remote.offline = true;
+    recordSshDiagnostic("watch_state", "offline");
     for (const folder of openedTreeFolders(root)) {
       if (!folder.listing || folder.listing.status === "loading" || folder.listing.status === "failed") {
         folder.listing = { status: "waiting" };
@@ -493,6 +501,7 @@ export default class SwiftTree extends View {
 
   finishRemoteRecovery(root, cx) {
     root.remote.offline = false;
+    recordSshDiagnostic("watch_state", "connected");
     const folded = [...root.remote.folded];
     root.remote.folded.clear();
     for (const folder of folded) {
@@ -527,6 +536,7 @@ export default class SwiftTree extends View {
   setWatchUnavailable(root, unavailable, cx) {
     if (Boolean(root.watchUnavailable) === unavailable) return;
     root.watchUnavailable = unavailable;
+    if (root.machine) recordSshDiagnostic("watch_state", unavailable ? "unavailable" : "recovered");
     cx.notify();
   }
 
@@ -840,6 +850,7 @@ export default class SwiftTree extends View {
   }
 
   render(cx) {
+    if (this.sshDiagnostics) return this.sshDiagnostics.render();
     if (this.fileSearch) return this.fileSearch.render(cx);
     if (this.previewWarmup) return div();
     this.syncRoot(cx);
@@ -936,6 +947,10 @@ export default class SwiftTree extends View {
             .when(this.showingContentSearch, button => button.bg(colors.selected))
             .text_color(colors.foreground).on_click((_event, cx) => this.showContentSearch(cx))
             .child("내용 검색")))
+        .child(Button.new("open-ssh-diagnostics").px(6).h(26).rounded(4)
+          .text_color(colors.foreground).on_click(() => openOverlay({
+            mod: "swifttree", kind: "dialog", frame: "none", width: 480, props: { role: "ssh-diagnostics" },
+          })).child("SSH 진단"))
         .child(div().flex_1().min_w(0).truncate().text_right().text_color(colors.muted)
           .child(this.showingContentSearch ? "" : this.root?.name ?? "")))
       .when(root?.remote?.offline || root?.watchUnavailable, panel => panel.child(div().px(14).py(5)

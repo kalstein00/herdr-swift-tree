@@ -43,6 +43,7 @@ internal static class SwiftTreeWindowsDirectoryServer
                 {
                     var request = SwiftTreeWindowsDirectory.Deserialize<Request>(line);
                     if (request == null || request.id <= 0) return;
+                    if (request.diagnose) request.Diagnostic = new SwiftTreeWindowsFramedCore.Diagnostic();
                     CancellationTokenSource cancellation;
                     if (request.kind == "cancel")
                     {
@@ -101,20 +102,29 @@ internal static class SwiftTreeWindowsDirectoryServer
         {
             object result = null;
             try { result = await operation(); }
-            catch (Exception) { }
+            catch (Exception)
+            {
+                if (request.Diagnostic != null) request.Diagnostic.result = "worker-error";
+            }
             send(request.kind == null
-                ? SwiftTreeWindowsLocalService.WireMessage(new { id = request.id, listing = result })
-                : SwiftTreeWindowsLocalService.WireMessage(new { id = request.id, result = result }));
+                ? SwiftTreeWindowsLocalService.WireMessage(new { id = request.id, listing = result, diagnostic = request.Diagnostic })
+                : SwiftTreeWindowsLocalService.WireMessage(new { id = request.id, result = result, diagnostic = request.Diagnostic }));
         });
     }
 
     private static async Task<object> Execute(Request request, SwiftTreeWindowsFramedCore core, CancellationToken token)
     {
         if (request.kind == "exec")
-            return FormatExec(await core.Exec(request.machine, request.argv, request.timeout, token));
+        {
+            var reply = await core.Exec(request.machine, request.argv, request.timeout, token, request.Diagnostic);
+            if (request.Diagnostic != null) request.Diagnostic.Observe(reply);
+            return FormatExec(reply);
+        }
         if (request.kind == "machines")
         {
-            var reply = await core.Call("machine.list", new { }, token);
+            var reply = await core.Call("machine.list", new { }, token, request.Diagnostic);
+            if (request.Diagnostic != null) request.Diagnostic.result = reply == null ? "no-reply" :
+                reply.result == null ? "rpc-error" : "ok";
             return reply == null ? null : reply.result;
         }
         if (String.IsNullOrEmpty(request.folder) || token.IsCancellationRequested) return null;
@@ -144,14 +154,22 @@ internal static class SwiftTreeWindowsDirectoryServer
     private static async Task<object> ReadRemote(Request request, SwiftTreeWindowsFramedCore core, CancellationToken token)
     {
         var reply = await core.Exec(request.machine,
-            new[] { "sh", "-c", request.script, "swifttree", request.folder, request.ancestors ?? "" }, 30, token);
+            new[] { "sh", "-c", request.script, "swifttree", request.folder, request.ancestors ?? "" }, 30, token, request.Diagnostic);
+        if (request.Diagnostic != null) request.Diagnostic.Observe(reply);
         var result = reply == null ? null : reply.result;
         if (result == null || result.timed_out || result.truncated) return null;
         if (result.code == 43) return new { status = "denied" };
         if (result.code == 44) return new { status = "missing" };
         if (result.code == 45) return new { status = "cycle" };
-        if (result.code != 0 || result.stdout == null) return null;
-        return SwiftTreeWindowsDirectory.DecodeLinuxListing(result.stdout);
+        if (result.code != 0) return null;
+        try
+        {
+            if (result.stdout != null) return SwiftTreeWindowsDirectory.DecodeLinuxListing(result.stdout);
+        }
+        catch (FormatException) { }
+        catch (DecoderFallbackException) { }
+        if (request.Diagnostic != null) request.Diagnostic.result = "invalid-listing";
+        return null;
     }
 
     private sealed class GitScope
@@ -192,6 +210,8 @@ internal static class SwiftTreeWindowsDirectoryServer
     private sealed class Request
     {
         public int id { get; set; }
+        public bool diagnose { get; set; }
+        internal SwiftTreeWindowsFramedCore.Diagnostic Diagnostic;
         public string kind { get; set; }
         public string[] argv { get; set; }
         public string scope { get; set; }

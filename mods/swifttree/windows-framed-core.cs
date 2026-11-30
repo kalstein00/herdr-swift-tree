@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -22,9 +23,9 @@ internal sealed class SwiftTreeWindowsFramedCore : IDisposable
     public bool Available { get { return executable != null; } }
 
     public async Task<ExecReply> Exec(
-        string machine, string[] argv, int timeout, CancellationToken cancellation)
+        string machine, string[] argv, int timeout, CancellationToken cancellation, Diagnostic diagnostic = null)
     {
-        var reply = await Call("machine.exec", new { on = machine, argv = argv, timeout = timeout }, cancellation);
+        var reply = await Call("machine.exec", new { on = machine, argv = argv, timeout = timeout }, cancellation, diagnostic);
         if (reply == null) return null;
         var serializer = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
         return new ExecReply
@@ -34,16 +35,29 @@ internal sealed class SwiftTreeWindowsFramedCore : IDisposable
         };
     }
 
-    public async Task<Reply> Call(string method, object parameters, CancellationToken cancellation)
+    public async Task<Reply> Call(string method, object parameters, CancellationToken cancellation, Diagnostic diagnostic = null)
     {
         Connection active;
         lock (gate)
         {
             if (!Available || disposed || cancellation.IsCancellationRequested) return null;
-            if (connection == null || connection.Closed) connection = new Connection(executable);
+            if (connection == null || connection.Closed)
+            {
+                try { connection = new Connection(executable); }
+                catch
+                {
+                    if (diagnostic != null)
+                    {
+                        diagnostic.connection = "process-start-failed";
+                        diagnostic.connectionAt = UtcTimestamp();
+                    }
+                    throw;
+                }
+            }
             active = connection;
         }
-        return await active.Call(method, parameters, cancellation);
+        try { return await active.Call(method, parameters, cancellation); }
+        finally { if (diagnostic != null) active.Describe(diagnostic); }
     }
 
     public void Dispose()
@@ -71,6 +85,48 @@ internal sealed class SwiftTreeWindowsFramedCore : IDisposable
     public sealed class CoreError
     {
         public string message { get; set; }
+        public ErrorData data { get; set; }
+    }
+
+    public sealed class ErrorData
+    {
+        public string kind { get; set; }
+    }
+
+    public sealed class Diagnostic
+    {
+        public string connection { get; set; }
+        public string connectionAt { get; set; }
+        public long? handshakeMs { get; set; }
+        public int? connectPid { get; set; }
+        public string result { get; set; }
+        public int? exitCode { get; set; }
+        public string rpcKind { get; set; }
+
+        public void Observe(ExecReply reply)
+        {
+            if (reply == null || reply.result == null)
+            {
+                var error = reply == null ? null : reply.error;
+                result = error == null ? "no-reply" : "rpc-error";
+                rpcKind = error == null || error.data == null ? null : error.data.kind;
+                if (rpcKind == "unavailable" && error.message != null)
+                {
+                    if (error.message.Contains(" is unreachable:")) result = "ssh-unreachable";
+                    else if (error.message.StartsWith("still connecting to ", StringComparison.Ordinal)) result = "ssh-connecting";
+                    else if (error.message.StartsWith("lost the line to ", StringComparison.Ordinal)) result = "ssh-disconnected";
+                }
+                return;
+            }
+            exitCode = reply.result.code;
+            result = reply.result.timed_out ? "command-timeout" : reply.result.truncated ? "truncated" :
+                reply.result.code == 0 ? "ok" : "exit";
+        }
+    }
+
+    private static string UtcTimestamp()
+    {
+        return DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
     }
 
     private sealed class Connection : IDisposable
@@ -79,11 +135,16 @@ internal sealed class SwiftTreeWindowsFramedCore : IDisposable
         private readonly Process process;
         private readonly Stream input;
         private readonly Stream output;
+        private readonly int pid;
+        private readonly Stopwatch handshake = Stopwatch.StartNew();
         private readonly TaskCompletionSource<bool> ready = NewCompletion<bool>();
         private readonly Dictionary<int, TaskCompletionSource<Reply>> pending =
             new Dictionary<int, TaskCompletionSource<Reply>>();
         private int nextId;
         private volatile bool closed;
+        private string handshakeState = "hello-no-reply";
+        private string handshakeAt;
+        private long handshakeMs;
 
         public Connection(string executable)
         {
@@ -97,6 +158,7 @@ internal sealed class SwiftTreeWindowsFramedCore : IDisposable
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
             });
+            pid = process.Id;
             process.ErrorDataReceived += (sender, data) => { };
             process.BeginErrorReadLine();
             input = process.StandardInput.BaseStream;
@@ -105,6 +167,27 @@ internal sealed class SwiftTreeWindowsFramedCore : IDisposable
         }
 
         public bool Closed { get { return closed; } }
+
+        public void Describe(Diagnostic diagnostic)
+        {
+            lock (gate)
+            {
+                diagnostic.connectPid = pid;
+                diagnostic.connection = handshakeState;
+                diagnostic.connectionAt = handshakeAt;
+                diagnostic.handshakeMs = handshakeMs;
+            }
+        }
+
+        private void HelloTimeout()
+        {
+            lock (gate)
+            {
+                if (ready.Task.IsCompleted) return;
+                handshakeState = "hello-timeout";
+                Dispose();
+            }
+        }
 
         public async Task<Reply> Call(string method, object parameters, CancellationToken cancellation)
         {
@@ -140,7 +223,7 @@ internal sealed class SwiftTreeWindowsFramedCore : IDisposable
         {
             try
             {
-                using (var deadline = new Timer(_ => Dispose(), null, 8000, Timeout.Infinite))
+                using (var deadline = new Timer(_ => HelloTimeout(), null, 8000, Timeout.Infinite))
                 {
                     byte[] hello = Encoding.UTF8.GetBytes(
                         "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"hello\",\"params\":{\"framed\":true}}\n");
@@ -155,9 +238,20 @@ internal sealed class SwiftTreeWindowsFramedCore : IDisposable
                     var reply = SwiftTreeWindowsLocalService.ReadJson<Reply>(Encoding.UTF8.GetString(line.ToArray()));
                     var result = reply == null ? null : reply.result as IDictionary<string, object>;
                     object framed;
-                    if (reply == null || reply.id != 0 || reply.error != null || result == null ||
-                        !result.TryGetValue("framed", out framed) || !Equals(framed, true)) return;
-                    ready.TrySetResult(true);
+                    lock (gate)
+                    {
+                        if (closed) return;
+                        if (reply == null || reply.id != 0 || reply.error != null || result == null ||
+                            !result.TryGetValue("framed", out framed) || !Equals(framed, true))
+                        {
+                            handshakeState = "hello-rejected";
+                            return;
+                        }
+                        handshakeState = "ready";
+                        handshakeAt = UtcTimestamp();
+                        handshakeMs = handshake.ElapsedMilliseconds;
+                        ready.TrySetResult(true);
+                    }
                 }
 
                 var header = new byte[9];
@@ -217,6 +311,11 @@ internal sealed class SwiftTreeWindowsFramedCore : IDisposable
             {
                 if (closed) return;
                 closed = true;
+                if (!ready.Task.IsCompleted)
+                {
+                    handshakeAt = UtcTimestamp();
+                    handshakeMs = handshake.ElapsedMilliseconds;
+                }
                 ready.TrySetResult(false);
                 foreach (var completion in pending.Values) completion.TrySetResult(null);
                 pending.Clear();

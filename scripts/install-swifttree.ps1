@@ -86,7 +86,7 @@ try {
     foreach ($name in @('main.js', 'mod.json', 'windows-directory.js', 'linux-directory.js',
             'windows-watch.js', 'windows-watch-connection.js', 'linux-watch.js', 'tree-folders.js', 'tree-rows.js',
             'directory-access.js', 'windows-preview.js', 'file-search.js', 'file-search-view.js',
-            'content-search.js', 'content-search-view.js')) {
+            'content-search.js', 'content-search-view.js', 'ssh-diagnostics.js', 'ssh-diagnostics-view.js')) {
         Copy-Item -LiteralPath (Join-Path $source $name) -Destination $stagedMod
     }
     & (Join-Path $PSScriptRoot 'build-swifttree-windows.ps1') -OutputPath (Join-Path $stagedMod 'swifttree-windows.exe')
