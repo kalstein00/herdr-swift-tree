@@ -51,6 +51,8 @@ Windows junctions and Linux symlinks to directories outside the root can be expa
 
 Click a file or select it and press `Enter` to open a read-only preview below the tree. The preview's **×** closes it and keeps the tree selection. Click the file again or press `Enter` to reopen it. Arrow keys move the selection. A partial inline preview shows **Showing the start of the file**.
 
+Drag the horizontal divider above the preview up to make the preview taller or down to make it shorter. SwiftTree remembers the last height ratio across workspaces and search results in the same Herdr profile, including after a window resize or an app restart.
+
 Select **Expand** to open the current file from its first line in the center of the Herdr window. Local and SSH files can be read to the end, including files over 1 MiB. **Source** mode has line numbers and syntax highlighting for supported languages, with text selection and copying. Press `Ctrl+F` to search or `Ctrl+End` to jump to the end. Press `Esc` or select **×** to return to the previous inline preview position. Reopen the file from Files to load its current contents after a remote reconnect or a change during reading.
 
 For `.md` and `.markdown` files, the expanded **Document** tab renders headings, lists, tables, code blocks, internal links, Mermaid diagrams, and math. **Source** opens the same file as read-only text. Inline previews show source text.

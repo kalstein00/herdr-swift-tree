@@ -26,6 +26,21 @@ const messages = {
 };
 
 const rowHeight = 28;
+const previewDividerHeight = 7;
+const previewMinimumHeight = 96;
+const treeMinimumHeight = 96; // Three rows and list padding.
+const searchMinimumHeight = 204; // Search controls, scope, and a file and match row.
+const previewRatioKey = "swifttree-preview-ratio";
+
+function savedPreviewRatio() {
+  const ratio = shared(previewRatioKey);
+  return typeof ratio === "number" && ratio > 0 && ratio < 1 ? ratio : 0.5;
+}
+
+function limitPreviewHeight(height, available, listMinimumHeight) {
+  const scale = Math.min(1, available / (listMinimumHeight + previewMinimumHeight));
+  return Math.max(previewMinimumHeight * scale, Math.min(height, available - listMinimumHeight * scale));
+}
 
 function previewCloseButton(id, colors, onClick) {
   return Button.new(id).size(24).flex_none().justify_center().items_center().rounded(5)
@@ -125,6 +140,8 @@ export default class SwiftTree extends View {
     this.lastPreview = null;
     this.previewRequest = null;
     this.previewEditor = null;
+    this.previewSplitHeight = 0;
+    this.previewDrag = null;
     this.contentSearchBySpace = new Map();
     if (!checking()) {
       this.directoryAccess = createDirectoryAccess(cx, "panel");
@@ -702,6 +719,7 @@ export default class SwiftTree extends View {
   }
 
   clearPreview() {
+    this.finishPreviewResize();
     this.windowsPreview.hide();
     this.previewRequest = null;
     this.preview = null;
@@ -806,13 +824,63 @@ export default class SwiftTree extends View {
     return box;
   }
 
-  renderPreview(colors) {
+  finishPreviewResize() {
+    const ratio = this.previewDrag?.ratio;
+    this.previewDrag = null;
+    // Herdr drains profile-wide shared writes during normal shutdown.
+    if (ratio != null) setShared(previewRatioKey, ratio);
+  }
+
+  renderPreviewSplit(list, colors) {
+    const split = v_flex().id("swifttree-preview-split").flex_1().min_h(0).w_full()
+      .on_size_change(({ height }, cx) => {
+        this.previewSplitHeight = height;
+        if (this.preview) cx.notify();
+      })
+      .child(list);
+    if (!this.preview) return split;
+
+    const listMinimumHeight = this.showingContentSearch ? searchMinimumHeight : treeMinimumHeight;
+    const available = Math.max(0, this.previewSplitHeight - previewDividerHeight);
+    const ratio = this.previewDrag?.ratio ?? savedPreviewRatio();
+    const height = limitPreviewHeight(ratio * available, available, listMinimumHeight);
+    const divider = h_flex().id("resize-file-preview").h(previewDividerHeight).flex_none()
+      .w_full().items_center().justify_center().border_b(1).border_color(colors.border)
+      .cursor_row_resize().hover(style => style.bg(colors.hover))
+      .child(div().w(32).h(2).rounded(1).bg(colors.border))
+      .on_mouse_down("left", (event, cx) => {
+        if (!event.local_position) return;
+        this.finishPreviewResize();
+        this.previewDrag = { offset: event.local_position.y, ratio: null };
+        cx.stop_propagation();
+      });
+    return split.child(divider).child(this.renderPreview(colors, height))
+      .on_window_mouse_move((event, cx) => {
+        const drag = this.previewDrag;
+        if (!drag) return;
+        if (event.pressed_button !== "left") {
+          this.finishPreviewResize();
+          return;
+        }
+        const available = Math.max(0, event.bounds.height - previewDividerHeight);
+        if (!available) return;
+        const preferred = available - event.local_position.y + drag.offset;
+        const next = limitPreviewHeight(preferred, available, listMinimumHeight);
+        const current = limitPreviewHeight((drag.ratio ?? ratio) * available, available, listMinimumHeight);
+        if (Math.abs(next - current) < 0.5) return;
+        drag.ratio = next / available;
+        cx.notify();
+      })
+      .on_window_mouse_up("left", () => this.finishPreviewResize());
+  }
+
+  renderPreview(colors, height) {
     const preview = this.preview;
     const content = preview.status
       ? div().p(10).text_color(colors.muted).child(preview.status)
       : preview.match ? this.renderMatchSource(preview, colors)
         : Editor.new(this.previewEditor).flex_1().min_h(0).w_full();
-    return v_flex().flex_1().min_h(0).w_full().border_t(1).border_color(colors.border)
+    return v_flex().flex_none().h(height).min_h(0).w_full().overflow_hidden()
       .child(h_flex().h(32).flex_none().px(10).gap(8).items_center().border_b(1).border_color(colors.border)
         .child(div().flex_1().min_w(0).truncate().font_medium().text_color(colors.foreground).child(preview.name))
         .child(div().flex_none().text_color(colors.muted).child("Read-only"))
@@ -928,6 +996,12 @@ export default class SwiftTree extends View {
         cx.notify();
       });
 
+    const browser = this.showingContentSearch && this.contentSearch ? this.contentSearch.render(colors, this.preview != null) : root
+      ? v_flex().relative().flex_1().min_h(0).p(6)
+        .child(list)
+        .child(Scrollbar.vertical("swifttree-rows").absolute().inset_0())
+      : this.renderChooser(this.scope, colors);
+
     return v_flex().id("swifttree").size_full().min_h(0).rounded(10)
       .overflow_hidden().bg(colors.background).border_1().border_color(colors.border).text_size(13)
       .track_focus(this.focus).on_key_down((event, cx) => {
@@ -956,9 +1030,6 @@ export default class SwiftTree extends View {
           })).child(svg("mods/swifttree/debug.svg").size(16).text_color(colors.foreground))))
       .when(root?.remote?.offline || root?.watchUnavailable, panel => panel.child(div().px(14).py(5)
         .text_color(colors.muted).child(root.remote?.offline ? "Disconnected · Showing last known contents" : "Live updates unavailable")))
-      .child(this.showingContentSearch && this.contentSearch ? this.contentSearch.render(colors) : root ? v_flex().relative().flex_1().min_h(0).p(6)
-        .child(list)
-        .child(Scrollbar.vertical("swifttree-rows").absolute().inset_0()) : this.renderChooser(this.scope, colors))
-      .when(this.preview != null, panel => panel.child(this.renderPreview(colors)));
+      .child(this.renderPreviewSplit(browser, colors));
   }
 }

@@ -135,7 +135,7 @@ export class ContentSearchView {
         .child(div().flex_shrink_1().min_w(0).truncate().text_color(colors.foreground).child(match.text.slice(match.end))));
   }
 
-  render(colors) {
+  render(colors, hasPreview) {
     const rows = this.rows;
     const list = v_virtual_list(this.listId, rows.length, 27, index => String(index),
       range => rows.slice(range.start, range.end)
@@ -152,13 +152,17 @@ export class ContentSearchView {
       })
       .child(Input.new(this.input).w_full().h(34).px(8).rounded(5)
         .border_1().border_color(colors.input).text_color(colors.foreground))
-      .when(this.searchRoot, panel => panel
-        .child(div().px(8).whitespace_normal().text_size(12).text_color(colors.muted)
-          .child((this.searchRoot.machine ?? "Local") + " · " + this.searchRoot.folder))
-        .child(Button.new("content-current-folder").h(26).px(7).rounded(4)
-          .border_1().border_color(colors.border).text_color(colors.foreground)
-          .disabled(!this.input.value().trim() || !this.getRoot()?.folder)
-          .on_click((_event, cx) => this.search(cx, this.getRoot())).child("Search Current Folder")))
+      .when(this.searchRoot, panel => {
+        const scope = (this.searchRoot.machine ?? "Local") + " · " + this.searchRoot.folder;
+        const label = div().id("content-search-scope").px(8).text_size(12).text_color(colors.muted).child(scope);
+        // Herdr renders string tooltips at their text's natural width.
+        const tooltip = scope.replace(/(.{72})(?=.)/gu, "$1\n");
+        return panel.child(hasPreview ? label.truncate().tooltip(tooltip) : label.whitespace_normal())
+          .child(Button.new("content-current-folder").h(26).px(7).rounded(4)
+            .border_1().border_color(colors.border).text_color(colors.foreground)
+            .disabled(!this.input.value().trim() || !this.getRoot()?.folder)
+            .on_click((_event, cx) => this.search(cx, this.getRoot())).child("Search Current Folder"));
+      })
       .child(Button.new("content-include-hidden").h(26).px(7).rounded(4)
         .border_1().border_color(colors.border).text_color(colors.foreground)
         .when(this.includeHidden, button => button.bg(colors.selected))

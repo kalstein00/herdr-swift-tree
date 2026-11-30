@@ -194,6 +194,18 @@ NTFS와 SSH에 `alpha.js`, `binary.bin`, `bravo.txt`, `empty.txt`, `missing.txt`
 uv run --isolated --python 3.13 --with pillow --with winrt-Windows.Media.Ocr --with winrt-Windows.Graphics.Imaging --with winrt-Windows.Storage --with winrt-Windows.Storage.Streams python -B tests/assert_herdr_preview_close.py opened.png closed.png
 ```
 
+### 파일 미리보기 높이 조절 검증
+
+격리 Windows Herdr의 Files 패널에 `Alpha.txt`와 `Bravo.txt`를 준비한다. 네이티브 스케일과 Herdr 확대 배율을 100%로 두고, 1280×820 프레임의 기본 오른쪽 패널을 사용한다. 캡처에서 두 파일이 첫 두 행에 표시되는지 확인한다.
+
+```powershell
+$window = Get-Process -Id $windowProcess.Id
+$handle = $window.MainWindowHandle.ToInt64()
+uv run --isolated --python 3.13 --with pillow python tests/windows-preview-resize.py --app $app --window $handle --evidence (Join-Path $scratch 'preview-resize')
+```
+
+테스트는 파일 행을 클릭한 뒤 포인터를 누른 상태에서 경계가 드래그 방향으로 움직이는지 캡처로 비교한다. 파일을 바꾸고 미리보기를 닫았다 다시 연 뒤에도 경계가 같은 위치에 있어야 한다. 경계의 양 끝까지 끌어 트리 행과 미리보기 본문 및 닫기 버튼이 보이는지 확인한다. 긴 경로에서 파일 내용 검색 결과를 열고 구분선을 위 끝까지 끌었을 때도 결과를 클릭할 수 있는지 확인한다. 창을 줄여 배치가 제한된 뒤 다시 키웠을 때 조절한 비율로 돌아와야 한다. 같은 프로필의 다른 로컬 작업 공간과 SSH 작업 공간, 파일 이름 검색과 파일 내용 검색에서 파일을 열어 비율을 확인한다. 구분선을 놓자마자 Herdr를 종료한 뒤 같은 프로필로 재시작하여 처음 연 파일에도 새 비율이 적용되는지 확인한다. 드래그 전후, 작은 창, 재시작 후 캡처를 직접 열어 확인한다.
+
 ### 확대 미리보기 검증
 
 같은 NTFS와 SSH 합성 루트에 언어를 식별할 수 없는 확장자의 텍스트 파일을 추가한다. 기존 `alpha.js`는 구문 강조와 줄 번호를 확인하는 데 사용한다. `example.ts`, `.ts`, `.bashrc`, `example.js.erb`로 파일명·복합 확장자도 확인한다.
