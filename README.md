@@ -18,9 +18,17 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\install-
 
 레이아웃 전환 중 Herdr의 응답이 늦어지면 설치 스크립트는 설치한 파일과 키 설정을 유지하고 활성 레이아웃을 다시 확인합니다. 전환을 확인할 수 없다는 경고가 나오면 Herdr 창이 응답할 때 `Ctrl+Shift+P`를 눌러 **Layout: Swifttree**를 선택합니다. 재설치할 필요는 없습니다.
 
-## 사용 방법
+### 설치 후 Files 버튼 확인
 
-상단에 **Files** 버튼이 보이지 않으면 Herdr에서 `Ctrl+Shift+P`를 누르고 **Welcome**을 검색해 실행합니다. **Next** → **Not now**로 **Choose your panels** 화면에 이동해 **Files**를 켜고, **Next** → **Done**을 누릅니다. Herdr의 패널 선택이 꺼져 있으면 SwiftTree 설치가 성공해도 버튼이 표시되지 않습니다.
+`SwiftTree is installed. Herdr reports that the Swifttree layout is active.`는 설치가 끝나고 Herdr가 **Swifttree** 레이아웃을 사용 중이라는 뜻입니다. 오른쪽 위 **Files** 버튼은 Herdr의 패널 설정을 따릅니다. 버튼이 보이지 않으면 재설치할 필요 없이 다음과 같이 켤 수 있습니다.
+
+1. Herdr에서 `Ctrl+Shift+P`를 누르고 **Welcome**을 검색해 실행합니다.
+2. **Next**로 **Choose your panels** 화면까지 이동합니다. 머신 추가를 건너뛰려면 **Not now**를 누릅니다.
+3. **Files**를 켜고 **Next** → **Done**을 누릅니다. 아직 space가 없으면 마지막 화면에서 **Open a space**를 선택합니다.
+
+오른쪽 위 **Files** 버튼을 누르면 SwiftTree 패널이 열리고, 다시 누르면 닫힙니다.
+
+## 사용 방법
 
 Windows 로컬 또는 SSH Linux의 space를 열고 상단의 **Files**를 누릅니다. SwiftTree는 활성 터미널의 현재 디렉터리를 표시합니다. 현재 디렉터리를 알 수 없으면 space에 지정된 폴더나 이전에 선택한 폴더를 사용합니다. 사용할 폴더가 없으면 **Open folder**에서 로컬 폴더를 선택하거나 SSH 머신의 절대 경로를 입력할 수 있습니다. 새 터미널은 Herdr의 기존 시작 경로를 따릅니다.
 
