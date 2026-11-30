@@ -152,15 +152,17 @@ Agent 레이아웃도 별도로 검증한다. 격리 창에서 `swifttree` 레�
 
 #### 첫 목록과 변경 감시가 겹치는 경우
 
-시험 전용 Debian 게스트의 SSH 계정에 `~/fixture/Race`, `~/gates`, `~/fixture/Seed.txt`, `~/fixture/Race/Alpha.txt`를 만든다. [검증용 스크립트](../../tests/ssh-folder-open-fixture.sh)를 게스트의 `find`와 `stat`으로 설치한다. 예를 들어 두 이름으로 `/usr/local/bin/`에 설치하고, Herdr core가 실행하는 원격 셸에서 `command -v find`와 `command -v stat`으로 경로를 확인한다. 두 도구는 기본적으로 `/usr/bin/`의 실제 명령을 실행하며 `Race`의 조회에서만 동기화 표식을 남긴다. 시험 후 두 도구를 복구하거나 게스트를 종료한다.
+시험 전용 Debian 게스트의 SSH 계정에 `~/fixture/Race`, `~/fixture/Stable`, `~/fixture/Target`, `~/gates`, `~/fixture/Seed.txt`, `~/fixture/Race/Alpha.txt`, `~/fixture/Stable/Keep.txt`를 만든다. `ln -s "$HOME/external-dir" ~/fixture/Target/External`을 실행한다. `~/external-dir`는 테스트에서 생성한다. [검증용 스크립트](../../tests/ssh-folder-open-fixture.sh)를 게스트의 `find`와 `stat`으로 설치한다. 예를 들어 두 이름으로 `/usr/local/bin/`에 설치하고, Herdr core가 실행하는 원격 셸에서 `command -v find`와 `command -v stat`으로 경로를 확인한다. 두 도구는 `/usr/bin/`의 실제 명령을 실행하며 검증 폴더의 열거와 감시 표본을 기록한다. 시험 후 두 도구를 복구하거나 게스트를 종료한다.
 
-격리 Windows 프로필의 SSH space를 `~/fixture`로 열고 SwiftTree Files 패널을 표시한다. `Race`가 접혀 있어야 한다. 아래 명령에는 격리 프로필을 만든 상위 폴더와 창의 프로세스 ID를 전달한다. 창 크기가 다르면 `-FolderPoint`와 `-PanelCrop`에 실제 좌표를 지정한다.
+격리 Windows 프로필의 SSH space를 `~/fixture`로 열고 SwiftTree Files 패널을 표시한다. `Race`, `Stable`, `Target`이 접혀 있어야 한다. 아래 명령에는 격리 프로필을 만든 상위 폴더와 창의 프로세스 ID를 전달한다. 창 크기가 다르면 `-FolderPoint`, `-StablePoint`, `-TargetPoint`, `-LinkPoint`, `-PanelCrop`에 실제 좌표를 지정한다.
 
 ```powershell
 ./tests/windows-ssh-folder-open.ps1 -FixtureRoot $scratch -WindowPid $windowProcess.Id -Machine fixture-ssh
 ```
 
-테스트는 `Race`를 클릭한 뒤 변경 감시가 같은 경로의 메타데이터를 읽은 것을 확인하고 첫 목록 요청을 풀어 준다. 두 번째 조회를 보류한 상태에서 `Alpha.txt`가 보이고, `Beta.txt`를 만든 뒤 재조회를 풀어 주면 두 파일이 모두 보여야 한다. 수정 전에는 두 번째 조회를 풀기 전까지 `Loading folder…`가 계속 표시된다. 재실행할 때는 접힌 `Race`, 빈 `~/gates`, `Beta.txt`가 없는 상태로 준비한다.
+테스트는 `Stable`을 펼치고 변경 감시가 활성 상태일 때 디렉터리 열거가 한 번만 일어나는지 확인한다. 이어 `Race`를 펼치고 첫 열거가 완료된 직후, 첫 응답을 받기 전에 `Beta.txt`를 만든다. 두 번째 응답을 보류한 상태에서 `Alpha.txt`가 보이고, 두 번째 요청을 풀어 주면 `Beta.txt`도 보여야 한다. 마지막으로 `Target`의 첫 응답을 보류한 상태에서 외부 대상과 `LinkChild.txt`를 만든다. 응답을 풀어 주고 `External`을 펼치면 `LinkChild.txt`가 표시되어야 한다. 재실행할 때는 세 폴더를 접고 `~/gates`를 비운 뒤, 테스트에서 만든 `Beta.txt`와 `~/external-dir`를 지운다.
+
+비교에 사용한 VS Code는 미해결 폴더의 자식을 읽을 때 `readdir`를 사용하고, 워크스페이스 루트의 재귀 감시에서 파일 변경 이벤트를 받는다. SwiftTree에서는 첫 열거 직전의 폴더 메타데이터를 첫 감시 표본과 비교한다. 두 값이 일치하고 목록에 심볼릭 링크가 없으면 첫 목록을 감시의 기준으로 사용한다. 심볼릭 링크가 들어 있는 목록은 대상 종류를 확인하기 위해 감시를 시작할 때 다시 읽는다. [VS Code Explorer](https://github.com/microsoft/vscode/blob/69047191fc427f2f92828279aae1d90d8eeda7ab/src/vs/workbench/contrib/files/common/explorerModel.ts#L342-L374) · [워크스페이스 감시](https://github.com/microsoft/vscode/blob/69047191fc427f2f92828279aae1d90d8eeda7ab/src/vs/workbench/contrib/files/browser/workspaceWatcher.ts)
 
 ## 폴더 선택과 재시작 복원 검증
 

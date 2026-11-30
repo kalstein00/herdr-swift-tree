@@ -237,7 +237,7 @@ export default class SwiftTree extends View {
     }
   }
 
-  loadFolder(folder, cx, reason = "open") {
+  loadFolder(folder, cx, reason = "open", watchFingerprint) {
     const root = this.root;
     const remote = root.remote;
     if (remote?.offline && reason === "open") {
@@ -250,11 +250,17 @@ export default class SwiftTree extends View {
       // Let the current listing publish before rechecking the watch sample.
       return pending.done.then(() => {
         if (this.root !== root || revision !== remote.revision || !isOpenTreeFolder(folder, root)) return null;
-        return this.loadFolder(folder, cx, reason);
+        return this.loadFolder(folder, cx, reason, watchFingerprint);
       });
     }
-    const request = {};
     const ancestors = ancestorDirectoryIds(folder);
+    const listing = folder.listing;
+    // A link target can change independently of the listed folder's metadata.
+    if (reason === "watch-start" && watchFingerprint && listing?.hasSymbolicLinks === false
+      && listing.fingerprint === watchFingerprint && (listing.ancestors ?? "") === ancestors) {
+      return Promise.resolve(true);
+    }
+    const request = {};
     const watch = this.windowsWatches.get(folder);
     if (watch?.readRetry) {
       watch.readRetry.cancel();
@@ -293,7 +299,7 @@ export default class SwiftTree extends View {
         }
         if (reason === "recovery" && remote) this.rememberRecoveryAnchor(root);
         const previous = folder.listing;
-        setFolderListing(folder, result, root.machine ? "/" : "\\");
+        setFolderListing(folder, result.fingerprint ? { ...result, ancestors } : result, root.machine ? "/" : "\\");
         if (!root.machine && this.windowsWatchScopeChanged(folder, previous)) this.syncWindowsWatches(root, cx);
         resolve(true);
         cx.notify();
@@ -416,10 +422,10 @@ export default class SwiftTree extends View {
           if (!current() || !result) return;
           if (revision !== remote.revision) continue;
           const { fingerprints, longPoll } = result;
-          const failed = await reconcileLinuxWatch(fingerprints, previous, (folder, registered) => {
+          const failed = await reconcileLinuxWatch(fingerprints, previous, (folder, registered, fingerprint) => {
             if (!current() || revision !== remote.revision || !isOpenTreeFolder(folder, root)) return null;
             const reason = remote.offline || root.watchUnavailable ? "recovery" : registered ? "change" : "watch-start";
-            return this.loadFolder(folder, cx, reason);
+            return this.loadFolder(folder, cx, reason, fingerprint);
           });
           if (!current()) return;
           if (revision !== remote.revision) continue;

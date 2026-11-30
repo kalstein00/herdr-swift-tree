@@ -1,4 +1,5 @@
 import { mkdir, rmdir, unlink, writeFile } from "fs/promises";
+import { linuxDirectoryFingerprintFormat } from "./linux-watch.js";
 import { sortLinuxListing } from "./windows-directory.js";
 
 const listFolder = String.raw`
@@ -23,11 +24,18 @@ cd -P "$1" || {
     probe_folder "$1" || exit $?
     exit 1
 }
-identity=$(LC_ALL=C find -P . -maxdepth 0 -printf '%D:%i') || exit $?
+# Sample before enumerating so a later metadata change invalidates this listing.
+if fingerprint=$(LC_ALL=C TZ=UTC stat -L --printf '${linuxDirectoryFingerprintFormat}' -- . 2>/dev/null); then
+    inode_and_times=${"${fingerprint#*:}"}
+    identity=${"${fingerprint%%:*}"}:${"${inode_and_times%%:*}"}
+else
+    fingerprint=
+    identity=$(LC_ALL=C find -P . -maxdepth 0 -printf '%D:%i') || exit $?
+fi
 case ",$2," in
     *",$identity,"*) exit 45 ;;
 esac
-printf '%s\0' "$identity"
+printf '%s\0' "${"${fingerprint:-$identity}"}"
 find -P . -mindepth 1 -maxdepth 1 \( -type l -printf 'l%Y%f\0' \) -o -printf '%y-%f\0' || {
     probe_folder "$1" || exit $?
     exit 1

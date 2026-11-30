@@ -395,24 +395,29 @@ internal static class SwiftTreeWindowsDirectory
         var records = new UTF8Encoding(false, true).GetString(bytes).Split('\0');
         if (records.Length < 3 || records[records.Length - 2] != "" || records[records.Length - 1] != "")
             throw new FormatException("Incomplete directory listing.");
-        var identity = records[0];
-        if (!System.Text.RegularExpressions.Regex.IsMatch(identity, @"\A[0-9]+:[0-9]+\z"))
+        var header = records[0];
+        var identity = System.Text.RegularExpressions.Regex.Match(header, @"\A([0-9]+:[0-9]+)(?::[^\r\n]+)?\z").Groups[1].Value;
+        if (identity.Length == 0)
             throw new FormatException("Invalid directory identity.");
 
         var entries = new Entry[records.Length - 3];
+        bool hasSymbolicLinks = false;
         for (int index = 0; index < entries.Length; index++)
         {
             var record = records[index + 1];
             if (record.Length < 3) throw new FormatException("Invalid directory entry.");
             var name = record.Substring(2);
-            if (record[0] == 'l' && record[1] == 'd')
+            bool symbolicLink = record[0] == 'l';
+            hasSymbolicLinks |= symbolicLink;
+            if (symbolicLink && record[1] == 'd')
                 entries[index] = new DirectoryLink(name);
-            else if (record[0] == 'l' && "N?L".IndexOf(record[1]) >= 0)
+            else if (symbolicLink && "N?L".IndexOf(record[1]) >= 0)
                 entries[index] = new UnresolvedLink(name);
             else
                 entries[index] = new Entry(name, record[0] == 'd');
         }
-        return new { status = "ready", identity = identity, entries = Sort(entries) };
+        return new { status = "ready", identity = identity, fingerprint = header == identity ? null : header,
+            hasSymbolicLinks = hasSymbolicLinks, entries = Sort(entries) };
     }
 
     private static Entry[] Sort(Entry[] entries)

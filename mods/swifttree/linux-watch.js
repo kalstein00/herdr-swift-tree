@@ -1,3 +1,5 @@
+export const linuxDirectoryFingerprintFormat = "%d:%i:%y:%z";
+
 const sampleDirectories = String.raw`
 previous=$1
 limit=$2
@@ -5,13 +7,13 @@ shift 2
 command -v stat >/dev/null || exit 127
 
 fingerprints() {
-    if values=$(LC_ALL=C TZ=UTC stat -L --printf '%d:%i:%y:%z\n' -- "$@" 2>/dev/null); then
+    if values=$(LC_ALL=C TZ=UTC stat -L --printf '${linuxDirectoryFingerprintFormat}\n' -- "$@" 2>/dev/null); then
         printf '%s\n' "$values"
         return
     fi
     LC_ALL=C TZ=UTC stat -L --printf '' -- / >/dev/null 2>&1 || return 2
     for folder do
-        LC_ALL=C TZ=UTC stat -L --printf '%d:%i:%y:%z\n' -- "$folder" 2>/dev/null || printf '?\n'
+        LC_ALL=C TZ=UTC stat -L --printf '${linuxDirectoryFingerprintFormat}\n' -- "$folder" 2>/dev/null || printf '?\n'
     done
 }
 
@@ -81,7 +83,7 @@ export async function reconcileLinuxWatch(fingerprints, previous, reload) {
   let failed = false;
   for (const [folder, fingerprint] of fingerprints) {
     if (previous.get(folder) === fingerprint) continue;
-    const applied = await reload(folder, previous.has(folder));
+    const applied = await reload(folder, previous.has(folder), fingerprint);
     if (applied === true) previous.set(folder, fingerprint);
     if (applied === false) {
       previous.delete(folder);

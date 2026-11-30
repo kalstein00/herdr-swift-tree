@@ -19,7 +19,8 @@ test("routes the literal Linux path and preserves ordered names and types", asyn
   context.after(() => rm(appHome, { recursive: true, force: true }));
   await buildWindowsReader(appHome);
 
-  const encoded = Buffer.from("12:42\0f-file10\0d-Folder02\0f-파일\nname\0ldFolder2\0lNBroken\0f-file2\0\0").toString("base64");
+  const fingerprint = "12:42:2026-11-28 01:01:01.123456789 +0000:2026-11-28 01:01:01.987654321 +0000";
+  const entries = "f-file10\0d-Folder02\0f-파일\nname\0ldFolder2\0lNBroken\0f-file2\0\0";
   const collator = new Intl.Collator(undefined, { numeric: true });
   const expected = [
     { name: "file10", directory: false },
@@ -43,8 +44,16 @@ test("routes the literal Linux path and preserves ordered names and types", asyn
   }
 
   const read = response => readLinuxDirectory(reader(response), appHome, folder, machine, undefined, "12:11");
-  assert.deepEqual(await read({ code: 0, stdout: encoded }),
-    { status: "ready", identity: "12:42", entries: expected });
+  const encode = (header, records = entries) => Buffer.from(`${header}\0${records}`).toString("base64");
+  assert.deepEqual(await read({ code: 0, stdout: encode(fingerprint) }),
+    { status: "ready", identity: "12:42", fingerprint, hasSymbolicLinks: true, entries: expected });
+  assert.deepEqual(await read({ code: 0, stdout: encode("12:42") }),
+    { status: "ready", identity: "12:42", fingerprint: null, hasSymbolicLinks: true, entries: expected });
+  for (const [record, hasSymbolicLinks] of [["lfFile", true], ["f-File", false]]) {
+    assert.deepEqual(await read({ code: 0, stdout: encode(fingerprint, `${record}\0\0`) }),
+      { status: "ready", identity: "12:42", fingerprint, hasSymbolicLinks,
+        entries: [{ name: "File", directory: false }] });
+  }
   for (const [exit, status] of [[43, "denied"], [44, "missing"], [45, "cycle"]]) {
     assert.deepEqual(await read({ code: exit }), { status });
   }

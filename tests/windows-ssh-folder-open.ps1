@@ -5,7 +5,10 @@ param(
     [string]$HerdrApp = (Join-Path $env:LOCALAPPDATA 'Programs/herdr-app/herdr-app.exe'),
     [string]$HerdrCore = (Join-Path $env:LOCALAPPDATA 'Programs/herdr-core/hc.exe'),
     [int[]]$FolderPoint = @(1080, 167),
-    [int[]]$PanelCrop = @(1020, 80, 550, 255)
+    [int[]]$StablePoint = @(1080, 210),
+    [int[]]$TargetPoint = @(1080, 378),
+    [int[]]$LinkPoint = @(1110, 420),
+    [int[]]$PanelCrop = @(1020, 80, 550, 460)
 )
 
 $ErrorActionPreference = 'Stop'
@@ -42,7 +45,7 @@ function Save-Frame([string]$Name) {
 
 function Test-Panel([string]$Shot, [string[]]$Labels, [string[]]$Excluded = @()) {
     $excludeArgs = foreach ($label in $Excluded) { '--exclude'; $label }
-    uv --system-certs run --isolated --python 3.13 --with pillow --with winrt-Windows.Media.Ocr --with winrt-Windows.Graphics.Imaging --with winrt-Windows.Storage --with winrt-Windows.Storage.Streams python $assertPanel $Shot SwiftTree @Labels --crop @PanelCrop @excludeArgs | Out-Host
+    uv --system-certs run --isolated --python 3.13 --with pillow --with winrt-Windows.Media.Ocr --with winrt-Windows.Graphics.Imaging --with winrt-Windows.Storage --with winrt-Windows.Storage.Streams python $assertPanel $Shot SwiftTree @Labels --crop @PanelCrop --scale 2 @excludeArgs | Out-Host
     return $LASTEXITCODE -eq 0
 }
 
@@ -50,10 +53,10 @@ $status = & $HerdrApp status | ConvertFrom-Json
 if ($status.layout -ne 'swifttree' -or $status.errors.Count -or $status.overlays.Count) {
     throw 'The isolated window must show an error-free SwiftTree layout.'
 }
-if (!(Test-Panel (Save-Frame 'before') @('Race', 'Seed.txt') @('Alpha.txt', 'Loading folder'))) {
-    throw 'The SSH fixture root must be displayed with Race collapsed.'
+if (!(Test-Panel (Save-Frame 'before') @('Race', 'Stable', 'Target', 'Seed.txt') @('Alpha.txt', 'Keep.txt', 'External', 'Loading folder'))) {
+    throw 'The SSH fixture root must be displayed with Race, Stable and Target collapsed.'
 }
-if ((Invoke-Fixture 'test -f ~/fixture/Race/Alpha.txt && test -d ~/gates && test ! -e ~/gates/first-started && test ! -e ~/gates/second-started && test ! -e ~/gates/watch-sampled && test ! -e ~/gates/release-first && test ! -e ~/gates/release-second && test ! -e ~/fixture/Race/Beta.txt') -ne 0) {
+if ((Invoke-Fixture 'test -f ~/fixture/Race/Alpha.txt && test -f ~/fixture/Stable/Keep.txt && test -L ~/fixture/Target/External && test ! -e ~/fixture/Target/External && test -d ~/gates && test -z "$(ls -A ~/gates)" && test ! -e ~/fixture/Race/Beta.txt') -ne 0) {
     throw 'Prepare an unused remote fixture before running the test.'
 }
 
@@ -70,18 +73,24 @@ time.sleep(.15)
 assert u.GetForegroundWindow() == window
 point = (c.c_long * 2)(x, y)
 assert u.ClientToScreen(window, c.byref(point))
-u.SetCursorPos(*point)
+assert u.SetCursorPos(*point)
+time.sleep(.06)
 u.mouse_event(2, 0, 0, 0, 0)
+time.sleep(.04)
 u.mouse_event(4, 0, 0, 0, 0)
 '@
 
 try {
     $window = (Get-Process -Id $WindowPid -ErrorAction Stop).MainWindowHandle.ToInt64()
+    python -c $click $WindowPid $window @StablePoint
+    if ($LASTEXITCODE -ne 0) { throw 'Could not click Stable.' }
+    Wait-Fixture 'test -s ~/gates/stable-reads && test -e ~/gates/stable-sampled'
     python -c $click $WindowPid $window @FolderPoint
     if ($LASTEXITCODE -ne 0) { throw 'Could not click the fixture folder.' }
-    Wait-Fixture 'test -d ~/gates/first-started && test -e ~/gates/watch-sampled'
-    Start-Sleep -Milliseconds 700
-    if ((Invoke-Fixture 'touch ~/gates/release-first') -ne 0) { throw 'Could not release the first listing.' }
+    Wait-Fixture 'test -e ~/gates/first-read && test -e ~/gates/watch-sampled'
+    if ((Invoke-Fixture 'touch ~/fixture/Race/Beta.txt ~/gates/release-first') -ne 0) {
+        throw 'Could not create the file between the first listing and watch reconciliation.'
+    }
     Wait-Fixture 'test -d ~/gates/second-started'
     Start-Sleep -Milliseconds 350
     $held = Save-Frame 'second-held'
@@ -89,17 +98,42 @@ try {
     if (!$visible -and !(Test-Panel $held @('Loading folder') @('Alpha.txt'))) {
         throw "Could not classify the held-recheck frame: $held"
     }
-    if ((Invoke-Fixture 'touch ~/fixture/Race/Beta.txt ~/gates/release-second') -ne 0) {
+    if ((Invoke-Fixture 'touch ~/gates/release-second') -ne 0) {
         throw 'Could not release the second listing.'
     }
     Start-Sleep -Milliseconds 700
     $settled = Save-Frame 'second-released'
-    if (!(Test-Panel $settled @('Alpha.txt', 'Beta.txt'))) {
+    if (!(Test-Panel $settled @('Alpha.txt', 'Beta.txt', 'Keep.txt'))) {
         throw "The final listing did not reflect the added entry: $settled"
     }
     if (!$visible) { throw "The first listing was hidden while the second was held: $held" }
+    if ((Invoke-Fixture 'test "$(wc -l < ~/gates/stable-reads)" -eq 1') -ne 0) {
+        throw "Opening Stable enumerated its unchanged contents more than once: $settled"
+    }
+    Write-Output 'Stable was listed once while change detection was active.'
     Write-Output "The first listing was visible while the second was held: $held"
     Write-Output "The recheck showed the added entry: $settled"
+
+    python -c $click $WindowPid $window @TargetPoint
+    if ($LASTEXITCODE -ne 0) { throw 'Could not click Target.' }
+    Wait-Fixture 'test -e ~/gates/link/first-read && test -e ~/gates/link/watch-sampled'
+    if ((Invoke-Fixture 'set -e; mkdir ~/external-dir; touch ~/external-dir/LinkChild.txt; touch ~/gates/link/release-first ~/gates/link/release-second') -ne 0) {
+        throw 'Could not create the link target before releasing the first listing.'
+    }
+    Start-Sleep -Milliseconds 900
+    $linkBeforeClick = Save-Frame 'link-before-click'
+    if (!(Test-Panel $linkBeforeClick @('Target', 'External') @('Loading folder'))) {
+        throw "The link row was not available to click: $linkBeforeClick"
+    }
+    python -c $click $WindowPid $window @LinkPoint
+    if ($LASTEXITCODE -ne 0) { throw 'Could not click External.' }
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $linkOpened = Save-Frame 'link-opened'
+        $linkVisible = Test-Panel $linkOpened @('Target', 'External', 'LinkChild.txt')
+    } while (!$linkVisible -and $timer.Elapsed.TotalSeconds -lt 4)
+    if (!$linkVisible) { throw "The restored external directory link remained unexpandable: $linkOpened" }
+    Write-Output "The restored external directory link was expandable: $linkOpened"
 } finally {
-    Invoke-Fixture 'touch ~/gates/release-first ~/gates/release-second' | Out-Null
+    Invoke-Fixture 'touch ~/gates/release-first ~/gates/release-second; if [ -d ~/gates/link ]; then touch ~/gates/link/release-first ~/gates/link/release-second; fi' | Out-Null
 }
