@@ -306,6 +306,12 @@ Git 검증은 -GitScope를 사용한다. 합성 Git 저장소의 sub/nested에 P
 
 ## SSH Linux 파일 이름 검색 검증
 
+VS Code Remote SSH는 원격 검색 엔진에서 `rg --files`를 실행하고 새 검색 캐시가 준비될 때까지 이전 캐시를 사용한다. SwiftTree도 서버에서 `rg --files`로 열거하고 같은 SSH 탐색 루트의 마지막 목록으로 먼저 검색한다. Herdr 상주 연결의 응답 크기 한도에 맞춰 NUL로 구분한 경로를 페이지로 전송한다. SwiftTree의 기존 범위를 유지하기 위해 디렉터리 링크 없이 물리 폴더를 탐색하고, 일반 파일 링크와 Git이 추적 중인 무시 항목을 같은 원격 요청에서 보완한다. 서버의 ripgrep이 필요한 옵션을 지원하지 않으면 기존 GNU `find` 열거로 전환한다. [VS Code 원격 검색](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/api/node/extHostSearch.ts#L86-L103) · [VS Code 파일 열거와 링크 설정](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/services/search/node/ripgrepFileSearch.ts#L27-L78) · [VS Code 캐시 교체](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/contrib/search/common/cacheState.ts#L16-L81)
+
+SSH Git 루트에 `ATarget/BatchNeedleProof.txt`와 `ZScope0001`부터 `ZScope0600`까지 하위 폴더를 둔다. `Ctrl+P`에 `batchneedleproof`를 입력해 첫 결과를 확인한다. 검색을 닫고 파일 이름을 바꾼 뒤, 다음 열거의 `split` 응답을 보류하고 같은 검색을 연다. 보류 중에는 이전 파일명이 표시되고, 보류를 풀면 새 파일명만 표시되어야 한다. 다른 탐색 루트로 바꿔 이전 결과가 섞이지 않는지 확인한다. 실행한 `rg --files` 횟수, `folder_read` 이벤트와 Windows 작업자의 Core 자식 프로세스 시작 이벤트를 함께 기록한다.
+
+권한 없는 하위 폴더와 읽을 수 있는 형제 파일, Git 인덱스에 추가한 뒤 무시 규칙을 적용한 파일, 일반 파일 링크와 디렉터리 링크를 둔다. 검색 결과에서 읽을 수 있는 파일과 추적 파일 및 일반 파일 링크를 확인하고 각 결과의 미리보기 본문을 대조한다. 디렉터리 링크 아래의 결과와 무시된 미추적 파일은 제외돼야 한다. 잘못된 UTF-8 바이트가 있는 이름과 실제 U+FFFD 문자가 들어 있는 이름을 같은 폴더에 두고, 올바른 이름만 검색에 나타나 해당 본문을 여는지 확인한다.
+
 NTFS 검증과 같은 Alpha 및 Bravo 동명 파일 구조를 SSH Linux에 만든다. 본문 표식은 REMOTE FIRST PREVIEW PROOF와 REMOTE SECOND PREVIEW PROOF다. Git 저장소에 ScopeRemote.txt, .git 내부의 ScopeGit.txt, .gitignore가 무시하는 ScopeIgnored.txt, 외부 디렉터리 심볼릭 링크 아래의 ScopeLink.txt를 둔다. 연결된 Linux space에서 터미널을 포커스하고 windows-file-search.ps1을 -Remote로 실행한다.
 
 지연 검증에는 루프백으로 내보낸 SSH 포트와 별도 Herdr 머신을 사용한다. ssh-delay-relay.py에 빈 제어 폴더와 SSH 포트를 넘긴다. 생성된 port 파일의 루프백 포트를 별도 머신의 SSH 접속 포트로 사용하고, 기존 게스트의 호스트 키를 검증한다. 지연용 SSH space가 활성화된 상태에서 windows-file-search.ps1에 -SwitchToSpace로 NTFS space ID, -DelayControlDirectory로 제어 폴더, -RelayObserverMachine으로 같은 게스트에 직접 연결한 관측용 Herdr 머신 이름을 넘긴다. NTFS 루트에는 본문이 LOCAL SCOPE PROOF인 build/ScopeBuild.txt가 있어야 한다. 테스트는 수신 패킷 보류, 원격 검색 중 표시, 같은 검색창에서 NTFS로 전환, 원격 목록 작성 확인, 패킷 재개와 목록 정리, NTFS 본문 확인을 순서대로 수행한다. 제어 표식을 매번 초기화하고 테스트가 실패해도 hold를 제거한다.

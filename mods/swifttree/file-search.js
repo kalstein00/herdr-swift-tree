@@ -13,9 +13,7 @@ async function readGitScope(chunks, ignoreCase, readChunk, current) {
   const folders = new Set();
   for (let index = 0; index < chunks; index++) {
     if (!current()) return null;
-    const buffer = await readChunk(index);
-    if (!buffer.endsWith("\0")) throw new Error("Incomplete Git file enumeration.");
-    for (const path of buffer.split("\0")) {
+    for (const path of searchRecords(await readChunk(index))) {
       if (!path) continue;
       const normalized = gitPathKey(path.replace(/\/$/, ""), ignoreCase);
       files.add(normalized);
@@ -27,6 +25,12 @@ async function readGitScope(chunks, ignoreCase, readChunk, current) {
     }
   }
   return { files, folders, ignoreCase };
+}
+
+function searchRecords(buffer) {
+  if (!buffer) return [];
+  if (!buffer.endsWith("\0")) throw new Error("Incomplete file enumeration.");
+  return buffer.slice(0, -1).split("\0");
 }
 
 async function removeGitSearchScratch(directory) {
@@ -51,6 +55,80 @@ export async function windowsGitSearchScope(exec, helper, home, root, current) {
   }
 }
 
+const prepareLinuxSearchScratch = String.raw`
+find /tmp -regextype posix-extended -maxdepth 1 -type d -uid "$(id -u)" -mmin +10 \
+    -regex '/tmp/\.swifttree-search-[0-9]{13}-[a-z0-9]+' -exec sh -c '
+        for old do
+            find "$old" -maxdepth 1 -type f \( -name "paths" -o -name "chunk-*" -o -name "supplement-*" \) -delete
+            rmdir -- "$old"
+        done
+    ' sh {} + 2>/dev/null
+umask 077
+mkdir -- "$2" || exit 1
+`;
+
+const splitLinuxSearchPaths = String.raw`
+if [ -s "$2/paths" ]; then
+    split -d -a 8 -t '\0' -C 512K -- "$2/paths" "$2/chunk-" || exit 1
+fi
+rm -- "$2/paths" || exit 1
+count=$(find "$2" -maxdepth 1 -type f -name 'chunk-*' -printf . | wc -c)
+`;
+
+const inlineFirstSearchPage = String.raw`
+if [ "$count" -gt 0 ]; then cat -- "$2/chunk-00000000"; fi
+`;
+
+const includeFilesSkippedByRipgrep = String.raw`
+# Find file links without descending through directory links.
+find -P . -mindepth 1 -name .git -prune -o -type l -xtype f -printf '%P\0' \
+    > "$2/supplement-links" 2>/dev/null
+if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; then
+    # Git ignore rules do not remove tracked files. Reject missing paths
+    # and paths under a directory that was replaced by a symlink.
+    git ls-files -z --cached --ignored --exclude-standard > "$2/supplement-tracked" || exit 1
+    xargs -0 -r sh -c '
+        for path do
+            [ -f "./$path" ] || continue
+            parent=$path
+            while [ "${"${parent%/*}"}" != "$parent" ]; do
+                parent=${"${parent%/*}"}
+                [ ! -L "./$parent" ] || continue 2
+            done
+            printf "%s\0" "$path"
+        done
+    ' sh < "$2/supplement-tracked" >> "$2/paths" || exit 1
+    if [ -s "$2/supplement-links" ]; then
+        git check-ignore --stdin -z < "$2/supplement-links" > "$2/supplement-ignored"
+        case "$?" in 0|1) ;; *) exit 45;; esac
+        LC_ALL=C sort -zu -o "$2/supplement-links" "$2/supplement-links" || exit 1
+        LC_ALL=C sort -zu -o "$2/supplement-ignored" "$2/supplement-ignored" || exit 1
+        LC_ALL=C comm -z -23 "$2/supplement-links" "$2/supplement-ignored" >> "$2/paths" || exit 1
+    fi
+else
+    cat -- "$2/supplement-links" >> "$2/paths" || exit 1
+fi
+`;
+
+const prepareRipgrepFileList = String.raw`
+rg --no-require-git --version >/dev/null 2>&1 || exit 44
+cd -P "$1" || exit 1
+[ -r . ] && [ -x . ] || exit 1
+${prepareLinuxSearchScratch}
+rg --files --null --hidden --no-config --case-sensitive --no-require-git \
+    --glob '!.git' --glob '!**/.git/**' > "$2/paths"
+status=$?
+case "$status" in
+    0|1|2) ;;
+    *) exit 1 ;;
+esac
+${includeFilesSkippedByRipgrep}
+if [ "$status" -eq 2 ] && [ ! -s "$2/paths" ]; then exit 1; fi
+${splitLinuxSearchPaths}
+printf '{"chunks":%s}\n' "$count"
+${inlineFirstSearchPage}
+`;
+
 const prepareLinuxGitScope = String.raw`
 command -v git >/dev/null || exit 44
 cd -P "$1" || exit 1
@@ -59,55 +137,140 @@ probe=$(LC_ALL=C git rev-parse --is-inside-work-tree 2>&1) || {
     exit 1
 }
 [ "$probe" = true ] || exit 44
-find /tmp -regextype posix-extended -maxdepth 1 -type d -uid "$(id -u)" -mmin +10 \
-    -regex '/tmp/\.swifttree-search-[0-9]{13}-[a-z0-9]+' -exec sh -c '
-        for old do
-            find "$old" -maxdepth 1 -type f \( -name "paths" -o -name "chunk-*" \) -delete
-            rmdir -- "$old"
-        done
-    ' sh {} + 2>/dev/null
-umask 077
-mkdir -- "$2" || exit 1
+${prepareLinuxSearchScratch}
 git -c core.fsmonitor=false ls-files -z --cached --others --exclude-standard > "$2/paths" || exit 1
 ignore_case=$(git config --bool --get core.ignorecase)
 [ "$ignore_case" = true ] || ignore_case=false
-if [ -s "$2/paths" ]; then
-    split -d -a 8 -t '\0' -C 512K -- "$2/paths" "$2/chunk-" || exit 1
-fi
-rm -- "$2/paths" || exit 1
-count=$(find "$2" -maxdepth 1 -type f -name 'chunk-*' -printf . | wc -c)
+${splitLinuxSearchPaths}
 printf '{"chunks":%s,"ignoreCase":%s}\n' "$count" "$ignore_case"
+${inlineFirstSearchPage}
 `;
 
-const clearLinuxGitScope = String.raw`
+const prepareLinuxFileList = String.raw`
+cd -P "$1" || exit 1
+[ -r . ] && [ -x . ] || exit 1
+${prepareLinuxSearchScratch}
+# Walk in parent-first order, with the actual type and the type of a symlink's target.
+# A vanished or unreadable child must not hide results from its accessible siblings.
+find -P . -mindepth 1 -name .git -prune -o -printf '%y%Y%P\0' > "$2/paths" 2>/dev/null || {
+    [ -r . ] && [ -x . ] && [ -s "$2/paths" ] || exit 1
+}
+${splitLinuxSearchPaths}
+printf '{"chunks":%s}\n' "$count"
+${inlineFirstSearchPage}
+`;
+
+const clearLinuxSearchScratch = String.raw`
 [ -d "$1" ] && [ ! -L "$1" ] || exit 0
-find "$1" -maxdepth 1 -type f \( -name 'paths' -o -name 'chunk-*' \) -delete
+find "$1" -maxdepth 1 -type f \( -name 'paths' -o -name 'chunk-*' -o -name 'supplement-*' \) -delete
 rmdir -- "$1"
 `;
 
-export async function linuxGitSearchScope(access, root, machine, current) {
+async function withLinuxSearchPages(access, root, machine, prepare, consume) {
   const scratch = `/tmp/.swifttree-search-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   try {
-    const result = await access.prepareGitScope(machine, scratch,
-      ["sh", "-c", prepareLinuxGitScope, "swifttree", root, scratch],
-      ["sh", "-c", clearLinuxGitScope, "swifttree", scratch]);
-    if (result?.code === 44) return null;
-    if (result?.code !== 0) throw new Error(result?.error || "Remote Git file enumeration did not complete.");
-    const { chunks, ignoreCase } = JSON.parse(result.stdout);
-    return await readGitScope(chunks, ignoreCase, async index => {
+    const result = await access.prepareSearchListing(machine, scratch,
+      ["sh", "-c", prepare, "swifttree", root, scratch],
+      ["sh", "-c", clearLinuxSearchScratch, "swifttree", scratch]);
+    if (result?.code === 44 || result?.code === 45) return null;
+    if (result?.code !== 0) throw new Error(result?.error || "Remote file enumeration did not complete.");
+    const headerEnd = result.stdout.indexOf("\n");
+    if (headerEnd < 0) throw new Error("Invalid remote file enumeration.");
+    const metadata = JSON.parse(result.stdout.slice(0, headerEnd));
+    if (!Number.isSafeInteger(metadata.chunks) || metadata.chunks < 0) throw new Error("Invalid remote file enumeration.");
+    const firstPage = result.stdout.slice(headerEnd + 1);
+    return await consume(metadata, async index => {
+      if (index === 0) return firstPage;
       const suffix = String(index).padStart(8, "0");
-      const reply = await access.exec("cat", [`${scratch}/chunk-${suffix}`], { on: machine });
-      if (reply.code !== 0) throw new Error("Could not read the remote Git file list.");
+      const reply = await access.readSearchPage(machine, `${scratch}/chunk-${suffix}`);
+      if (reply?.code !== 0) throw new Error("Could not read the remote file list.");
       return reply.stdout;
-    }, current);
+    });
   } finally {
-    await access.releaseGitScope(scratch);
+    await access.releaseSearchListing(scratch);
   }
 }
 
-export async function collectFiles(root, separator, readDirectory, isCurrent, publish, readGitScope) {
-  const components = root.split(separator === "/" ? "/" : /[\\/]/);
-  if (components.some(name => gitPathKey(name, separator === "\\") === ".git")) return;
+function linuxGitSearchScope(access, root, machine, current) {
+  return withLinuxSearchPages(access, root, machine, prepareLinuxGitScope,
+    ({ chunks, ignoreCase }, read) => readGitScope(chunks, ignoreCase, read, current));
+}
+
+async function publishLinuxPages(chunks, read, current, publish, addRecords) {
+  const files = [];
+  if (chunks === 0 && current()) publish(files, true);
+  for (let index = 0; index < chunks && current(); index++) {
+    const page = await read(index);
+    if (!current()) return;
+    await addRecords(searchRecords(page), files);
+    if (current()) publish(files, index + 1 === chunks);
+  }
+}
+
+function linuxSearchPath(prefix, relative) {
+  const components = relative.split("/");
+  if (components.some(part => !part || part === "." || part === ".." || part === ".git")) return null;
+  const name = components.pop();
+  return { name, path: prefix + relative, folder: components.join("/") };
+}
+
+export async function collectLinuxFiles(access, root, machine, current, publish) {
+  if (root.split("/").includes(".git")) {
+    if (current()) publish([], true);
+    return;
+  }
+  const prefix = folderPrefix(root, "/");
+  const seen = new Set();
+  const listed = await withLinuxSearchPages(access, root, machine, prepareRipgrepFileList,
+    ({ chunks }, read) => publishLinuxPages(chunks, read, current, publish, (records, files) => {
+      for (const relative of records) {
+        const file = linuxSearchPath(prefix, relative);
+        if (!file || seen.has(relative)) continue;
+        seen.add(relative);
+        files.push(file);
+      }
+    }));
+  if (listed === null && current()) {
+    await collectLinuxFilesWithoutRipgrep(access, root, machine, current, publish);
+  }
+}
+
+async function collectLinuxFilesWithoutRipgrep(access, root, machine, current, publish) {
+  const gitScope = await linuxGitSearchScope(access, root, machine, current);
+  if (!current()) return;
+  const folders = new Map([["", { scope: gitScope, offset: 0 }]]);
+  const prefix = folderPrefix(root, "/");
+  await withLinuxSearchPages(access, root, machine, prepareLinuxFileList,
+    ({ chunks }, read) => publishLinuxPages(chunks, read, current, publish, async (records, files) => {
+      for (const record of records) {
+        const directory = record[0] === "d";
+        const link = record[0] === "l";
+        const fileTarget = record[1] === "f";
+        const relative = record.slice(2);
+        const file = linuxSearchPath(prefix, relative);
+        if (!file) continue;
+        const policy = folders.get(file.folder);
+        if (!policy) continue;
+        const { scope, offset } = policy;
+        const key = gitPathKey(relative.slice(offset), scope?.ignoreCase);
+        if (directory) {
+          if (!scope || scope.folders.has(key)) {
+            folders.set(relative, policy);
+          } else if (scope.files.has(key)) {
+            const nested = await linuxGitSearchScope(access, prefix + relative, machine, current);
+            if (!current()) return;
+            folders.set(relative, { scope: nested, offset: relative.length + 1 });
+          }
+        } else if ((!link || fileTarget) && (!scope || scope.files.has(key))) {
+          files.push(file);
+        }
+      }
+    }));
+}
+
+export async function collectWindowsFiles(root, readDirectory, isCurrent, publish, readGitScope) {
+  const components = root.split(/[\\/]/);
+  if (components.some(name => gitPathKey(name, true) === ".git")) return;
   const rootScope = await readGitScope(root);
   const folders = [{ path: root, relative: "", policyPath: "", scope: rootScope }];
   const files = [];
@@ -119,10 +282,10 @@ export async function collectFiles(root, separator, readDirectory, isCurrent, pu
     if (listing.status !== "ready") continue;
     const scope = folder.nestedRepository ? await readGitScope(folder.path) : folder.scope;
     if (!isCurrent()) return;
-    const prefix = folderPrefix(folder.path, separator);
+    const prefix = folderPrefix(folder.path, "\\");
     for (const entry of listing.entries) {
       const path = prefix + entry.name;
-      if (gitPathKey(entry.name, separator === "\\") === ".git") continue;
+      if (gitPathKey(entry.name, true) === ".git") continue;
       const relative = folder.relative ? folder.relative + "/" + entry.name : entry.name;
       const policyPath = folder.policyPath ? folder.policyPath + "/" + entry.name : entry.name;
       const policyKey = gitPathKey(policyPath, scope?.ignoreCase);

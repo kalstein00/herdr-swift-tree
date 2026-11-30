@@ -2,14 +2,16 @@ import { div } from "gpui-kit";
 import { h_flex, Input, InputState, v_flex } from "gpui-base";
 import { appHome, closeOverlay, exec, layout, run, setShared, shared, theme } from "herdr";
 import { createDirectoryAccess } from "./directory-access.js";
-import { collectFiles, linuxGitSearchScope, matchingFiles, windowsGitSearchScope } from "./file-search.js";
-import { readLinuxDirectory } from "./linux-directory.js";
+import { collectLinuxFiles, collectWindowsFiles, matchingFiles, windowsGitSearchScope } from "./file-search.js";
 import { readWindowsDirectory, windowsHelperPath } from "./windows-directory.js";
 
 export const searchSelectionKey = "swifttree-file-search-selection";
 export const contentSearchRequest = "swifttree-content-search-request";
 export const filenameReturnTarget = "swifttree-filename-return-target";
 const visibleRows = 9;
+// Herdr shares module state across instances of the picker. Keep only the last
+// complete SSH listing in memory, keyed by its space, machine and folder.
+let lastLinuxFileList;
 
 function filesPath(node) {
   if (node?.id === "files" && node.content?.mod === "swifttree") return [node];
@@ -57,7 +59,10 @@ export class FileSearchView {
       this.refresh();
       cx.notify();
     });
-    this.input.on("submit", () => this.open(this.rows[this.cursor]?.file));
+    this.input.on("submit", () => {
+      const selection = this.renderedSelection;
+      if (selection?.query === this.input.value()) this.open(selection.file, selection.root);
+    });
     this.input.focus();
   }
 
@@ -87,7 +92,8 @@ export class FileSearchView {
     if (this.root?.key === root?.key) return;
     this.access?.close();
     this.root = root;
-    this.files = [];
+    const cached = root?.machine && lastLinuxFileList?.key === root.key ? lastLinuxFileList.files : null;
+    this.files = cached ?? [];
     this.selectedPath = null;
     this.failed = false;
     this.refresh();
@@ -100,19 +106,23 @@ export class FileSearchView {
         if (!current()) return;
         access = createDirectoryAccess(cx);
         this.access = access;
-        const readDirectory = root.machine
-          ? (path, descendant) => readLinuxDirectory(exec, appHome(), path, root.machine, access, "", descendant ? root.folder : "")
-          : (path, descendant) => readWindowsDirectory(exec, appHome(), path,
-              descendant ? "search-child" : "search", access, descendant ? root.folder : "");
-        const readGitScope = root.machine
-          ? folder => linuxGitSearchScope(access, folder, root.machine, current)
-          : folder => windowsGitSearchScope(exec, windowsHelperPath(appHome()), appHome(), folder, current);
-        await collectFiles(root.folder, root.machine ? "/" : "\\", readDirectory, current,
-          files => {
-            this.files = files;
-            this.refresh();
-            cx.notify();
-          }, readGitScope);
+        const publish = (files, complete) => {
+          if (root.machine) {
+            if (complete) lastLinuxFileList = { key: root.key, files };
+            else if (cached) return;
+          }
+          this.files = files;
+          this.refresh();
+          cx.notify();
+        };
+        if (root.machine) {
+          await collectLinuxFiles(access, root.folder, root.machine, current, publish);
+        } else {
+          const readDirectory = (path, descendant) => readWindowsDirectory(exec, appHome(), path,
+            descendant ? "search-child" : "search", access, descendant ? root.folder : "");
+          const readGitScope = folder => windowsGitSearchScope(exec, windowsHelperPath(appHome()), appHome(), folder, current);
+          await collectWindowsFiles(root.folder, readDirectory, current, publish, readGitScope);
+        }
       } catch {
         if (current()) this.failed = true;
       } finally {
@@ -138,6 +148,7 @@ export class FileSearchView {
 
   render(cx) {
     this.sync(cx);
+    this.renderedSelection = null;
     const colors = theme();
     const panel = v_flex().id("swifttree-file-search").track_focus(this.focus)
       .w_full().rounded(9).border_1().border_color(colors.border).bg(colors.popover).p(10).gap(5)
@@ -176,6 +187,7 @@ export class FileSearchView {
             .child(letter === " " ? "\u00a0" : letter))))
         .child(div().min_w(0).truncate().text_color(colors.muted).child(file.folder || "."))));
     const selected = this.rows[this.cursor].file;
+    this.renderedSelection = { file: selected, root, query: this.input.value() };
     if (selected.name.length > 38 || selected.folder.length > 45) {
       const fullName = selected.folder ? selected.folder + "/" + selected.name : selected.name;
       panel.child(div().px(9).text_color(colors.muted).child(fullName));

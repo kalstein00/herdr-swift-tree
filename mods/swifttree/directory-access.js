@@ -217,9 +217,11 @@ export function createDirectoryAccess(cx, role) {
       },
     };
   };
-  requestDirectory.prepareGitScope = (machine, scope, argv, cleanup) =>
+  requestDirectory.prepareSearchListing = (machine, scope, argv, cleanup) =>
     requestDirectory({ kind: "git-prepare", machine, scope, argv, cleanup, timeout: commandTimeout / 1000 });
-  requestDirectory.releaseGitScope = scope => requestDirectory({ kind: "git-release", scope });
+  requestDirectory.readSearchPage = (machine, path) =>
+    requestDirectory({ kind: "search-page", machine, argv: ["cat", path], timeout: commandTimeout / 1000 });
+  requestDirectory.releaseSearchListing = scope => requestDirectory({ kind: "git-release", scope });
   requestDirectory.machines = () => requestDirectory({ kind: "machines" }, 3000, null, "machine_probe");
   requestDirectory.close = () => {
     closed = true;

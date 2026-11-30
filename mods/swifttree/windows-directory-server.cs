@@ -56,7 +56,7 @@ internal static class SwiftTreeWindowsDirectoryServer
                             gitScopes.ContainsKey(request.scope)) return;
                         var scope = new GitScope(request, core);
                         gitScopes.TryAdd(request.scope, scope);
-                        Reply(request, async () => FormatExec(await scope.Prepared), send);
+                        Reply(request, async () => FormatExec(await scope.Prepared, FilenameOutput.HeaderAndRecords), send);
                         continue;
                     }
                     if (request.kind == "git-release")
@@ -114,11 +114,11 @@ internal static class SwiftTreeWindowsDirectoryServer
 
     private static async Task<object> Execute(Request request, SwiftTreeWindowsFramedCore core, CancellationToken token)
     {
-        if (request.kind == "exec")
+        if (request.kind == "exec" || request.kind == "search-page")
         {
             var reply = await core.Exec(request.machine, request.argv, request.timeout, token, request.Diagnostic);
             if (request.Diagnostic != null) request.Diagnostic.Observe(reply);
-            return FormatExec(reply);
+            return FormatExec(reply, request.kind == "search-page" ? FilenameOutput.Records : FilenameOutput.None);
         }
         if (request.kind == "machines")
         {
@@ -131,17 +131,22 @@ internal static class SwiftTreeWindowsDirectoryServer
         return request.machine == null ? ReadLocal(request) : await ReadRemote(request, core, token);
     }
 
-    private static object FormatExec(SwiftTreeWindowsFramedCore.ExecReply reply)
+    private enum FilenameOutput { None, HeaderAndRecords, Records }
+
+    private static object FormatExec(SwiftTreeWindowsFramedCore.ExecReply reply, FilenameOutput output)
     {
         if (reply == null) return null;
         if (reply.error != null) return new { error = reply.error.message };
         var result = reply.result;
         if (result == null) return null;
         if (result.timed_out) return new { error = "Remote command timed out." };
+        bool filenamePage = result.code == 0 && output != FilenameOutput.None;
+        if (filenamePage && result.truncated) return new { error = "Remote filename output was truncated." };
         return new
         {
             code = result.code ?? -1,
-            stdout = DecodeOutput(result.stdout),
+            stdout = filenamePage ? DecodeFilenamePage(result.stdout, output == FilenameOutput.HeaderAndRecords) :
+                DecodeOutput(result.stdout),
             stderr = DecodeOutput(result.stderr),
         };
     }
@@ -149,6 +154,36 @@ internal static class SwiftTreeWindowsDirectoryServer
     private static string DecodeOutput(string encoded)
     {
         return encoded == null ? "" : Encoding.UTF8.GetString(Convert.FromBase64String(encoded));
+    }
+
+    private static string DecodeFilenamePage(string encoded, bool hasHeader)
+    {
+        var bytes = Convert.FromBase64String(encoded ?? "");
+        var utf8 = new UTF8Encoding(false, true);
+        var output = new StringBuilder();
+        int start = 0;
+        if (hasHeader)
+        {
+            int headerEnd = Array.IndexOf(bytes, (byte)'\n');
+            if (headerEnd < 0) throw new FormatException("Missing filename page header.");
+            start = headerEnd + 1;
+            output.Append(utf8.GetString(bytes, 0, start));
+        }
+        while (start < bytes.Length)
+        {
+            int end = Array.IndexOf(bytes, (byte)0, start);
+            if (end < 0) throw new FormatException("Incomplete filename record.");
+            try
+            {
+                output.Append(utf8.GetString(bytes, start, end - start)).Append('\0');
+            }
+            catch (DecoderFallbackException)
+            {
+                // A substituted character could refer to a different file on Linux.
+            }
+            start = end + 1;
+        }
+        return output.ToString();
     }
 
     private static async Task<object> ReadRemote(Request request, SwiftTreeWindowsFramedCore core, CancellationToken token)
