@@ -7,6 +7,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
 internal static class SwiftTreeWindowsLocalService
@@ -21,12 +22,12 @@ internal static class SwiftTreeWindowsLocalService
         return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<T>(value);
     }
 
-    public static int Run(string endpoint, Action ready, Action<TcpClient, NetworkStream> serve)
+    public static int Run(string endpoint, Action ready, Action<TcpClient, NetworkStream> serve, bool shared = false)
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);
         try
         {
-            listener.Start(1);
+            listener.Start(shared ? 8 : 1);
             var password = NewPassword();
             var port = ((IPEndPoint)listener.LocalEndpoint).Port;
             File.WriteAllText(endpoint + ".tmp",
@@ -42,14 +43,11 @@ internal static class SwiftTreeWindowsLocalService
             }
             using (var client = listener.AcceptTcpClient())
             {
-                client.ReceiveTimeout = 2000;
-                client.SendTimeout = 2000;
-                client.NoDelay = true;
-                listener.Stop();
-                var stream = client.GetStream();
-                if (!Authenticate(stream, password)) return 2;
-                client.ReceiveTimeout = 0;
-                serve(client, stream);
+                if (!shared) listener.Stop();
+                if (!OpenClient(client, password)) return 2;
+                // Keep the worker scoped to the lifetime of its first connection.
+                if (shared) Task.Run(() => AcceptPeers(listener, password, serve));
+                serve(client, client.GetStream());
             }
             return 0;
         }
@@ -61,6 +59,41 @@ internal static class SwiftTreeWindowsLocalService
         {
             listener.Stop();
         }
+    }
+
+    private static bool OpenClient(TcpClient client, string password)
+    {
+        client.ReceiveTimeout = 2000;
+        client.SendTimeout = 2000;
+        client.NoDelay = true;
+        if (!Authenticate(client.GetStream(), password)) return false;
+        client.ReceiveTimeout = 0;
+        return true;
+    }
+
+    private static void AcceptPeers(TcpListener listener, string password, Action<TcpClient, NetworkStream> serve)
+    {
+        try
+        {
+            for (;;)
+            {
+                var client = listener.AcceptTcpClient();
+                Task.Run(() =>
+                {
+                    using (client)
+                    {
+                        try
+                        {
+                            if (OpenClient(client, password)) serve(client, client.GetStream());
+                        }
+                        catch (IOException) { }
+                        catch (SocketException) { }
+                    }
+                });
+            }
+        }
+        catch (SocketException) { }
+        catch (InvalidOperationException) { }
     }
 
     public static string NewPassword()

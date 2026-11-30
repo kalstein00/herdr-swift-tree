@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
@@ -9,14 +11,15 @@ internal static class SwiftTreeWindowsDirectoryServer
 {
     public static int Run(string corePid, string endpoint)
     {
-        return SwiftTreeWindowsLocalService.Run(endpoint, null, (client, stream) =>
+        using (var core = new SwiftTreeWindowsFramedCore(corePid))
         {
-            using (var core = new SwiftTreeWindowsCoreBridge(corePid))
-                Serve(client, stream, core);
-        });
+            if (corePid != "0" && !core.Available) return 1;
+            return SwiftTreeWindowsLocalService.Run(endpoint, null,
+                (client, stream) => Serve(client, stream, core), shared: core.Available);
+        }
     }
 
-    private static void Serve(TcpClient client, NetworkStream stream, SwiftTreeWindowsCoreBridge core)
+    private static void Serve(TcpClient client, NetworkStream stream, SwiftTreeWindowsFramedCore core)
     {
         var writeGate = new object();
         Action<byte[]> send = bytes =>
@@ -31,37 +34,148 @@ internal static class SwiftTreeWindowsDirectoryServer
         using (var reader = new StreamReader(stream, new UTF8Encoding(false, true)))
         using (var heartbeat = new Timer(_ => send(new[] { (byte)'\n' }), null, 10000, 10000))
         {
-            string line;
-            while ((line = reader.ReadLine()) != null)
+            var running = new ConcurrentDictionary<int, CancellationTokenSource>();
+            var gitScopes = new ConcurrentDictionary<string, GitScope>();
+            try
             {
-                var request = SwiftTreeWindowsDirectory.Deserialize<Request>(line);
-                if (request == null || request.id <= 0 || String.IsNullOrEmpty(request.folder)) return;
-                Task.Run(() =>
+                string line;
+                while ((line = reader.ReadLine()) != null)
                 {
-                    object listing = null;
-                    try
+                    var request = SwiftTreeWindowsDirectory.Deserialize<Request>(line);
+                    if (request == null || request.id <= 0) return;
+                    CancellationTokenSource cancellation;
+                    if (request.kind == "cancel")
                     {
-                        listing = request.machine == null
-                            ? ReadLocal(request)
-                            : ReadRemote(request, core);
+                        if (running.TryGetValue(request.id, out cancellation)) cancellation.Cancel();
+                        continue;
                     }
-                    catch (Exception) { }
-                    send(SwiftTreeWindowsLocalService.WireMessage(new { id = request.id, listing = listing }));
-                });
+                    if (request.kind == "git-prepare")
+                    {
+                        if (String.IsNullOrEmpty(request.scope) || request.cleanup == null ||
+                            gitScopes.ContainsKey(request.scope)) return;
+                        var scope = new GitScope(request, core);
+                        gitScopes.TryAdd(request.scope, scope);
+                        Reply(request, async () => FormatExec(await scope.Prepared), send);
+                        continue;
+                    }
+                    if (request.kind == "git-release")
+                    {
+                        GitScope scope;
+                        if (String.IsNullOrEmpty(request.scope) || !gitScopes.TryGetValue(request.scope, out scope)) continue;
+                        Reply(request, async () =>
+                        {
+                            await scope.Released.Value;
+                            GitScope removed;
+                            gitScopes.TryRemove(request.scope, out removed);
+                            return true;
+                        }, send);
+                        continue;
+                    }
+                    cancellation = new CancellationTokenSource();
+                    if (!running.TryAdd(request.id, cancellation)) return;
+                    var token = cancellation.Token;
+                    Reply(request, async () =>
+                    {
+                        try { return await Execute(request, core, token); }
+                        finally
+                        {
+                            CancellationTokenSource removed;
+                            running.TryRemove(request.id, out removed);
+                        }
+                    }, send);
+                }
+            }
+            finally
+            {
+                foreach (var cancellation in running.Values) cancellation.Cancel();
+                var releases = new List<Task>();
+                foreach (var scope in gitScopes.Values) releases.Add(scope.Released.Value);
+                Task.WhenAll(releases).GetAwaiter().GetResult();
             }
         }
     }
 
-    private static object ReadRemote(Request request, SwiftTreeWindowsCoreBridge core)
+    private static void Reply(Request request, Func<Task<object>> operation, Action<byte[]> send)
     {
-        var result = core.Execute(request.machine,
-            new[] { "sh", "-c", request.script, "swifttree", request.folder, request.ancestors ?? "" }, 30);
+        Task.Run(async () =>
+        {
+            object result = null;
+            try { result = await operation(); }
+            catch (Exception) { }
+            send(request.kind == null
+                ? SwiftTreeWindowsLocalService.WireMessage(new { id = request.id, listing = result })
+                : SwiftTreeWindowsLocalService.WireMessage(new { id = request.id, result = result }));
+        });
+    }
+
+    private static async Task<object> Execute(Request request, SwiftTreeWindowsFramedCore core, CancellationToken token)
+    {
+        if (request.kind == "exec")
+            return FormatExec(await core.Exec(request.machine, request.argv, request.timeout, token));
+        if (request.kind == "machines")
+        {
+            var reply = await core.Call("machine.list", new { }, token);
+            return reply == null ? null : reply.result;
+        }
+        if (String.IsNullOrEmpty(request.folder) || token.IsCancellationRequested) return null;
+        return request.machine == null ? ReadLocal(request) : await ReadRemote(request, core, token);
+    }
+
+    private static object FormatExec(SwiftTreeWindowsFramedCore.ExecReply reply)
+    {
+        if (reply == null) return null;
+        if (reply.error != null) return new { error = reply.error.message };
+        var result = reply.result;
+        if (result == null) return null;
+        if (result.timed_out) return new { error = "Remote command timed out." };
+        return new
+        {
+            code = result.code ?? -1,
+            stdout = DecodeOutput(result.stdout),
+            stderr = DecodeOutput(result.stderr),
+        };
+    }
+
+    private static string DecodeOutput(string encoded)
+    {
+        return encoded == null ? "" : Encoding.UTF8.GetString(Convert.FromBase64String(encoded));
+    }
+
+    private static async Task<object> ReadRemote(Request request, SwiftTreeWindowsFramedCore core, CancellationToken token)
+    {
+        var reply = await core.Exec(request.machine,
+            new[] { "sh", "-c", request.script, "swifttree", request.folder, request.ancestors ?? "" }, 30, token);
+        var result = reply == null ? null : reply.result;
         if (result == null || result.timed_out || result.truncated) return null;
         if (result.code == 43) return new { status = "denied" };
         if (result.code == 44) return new { status = "missing" };
         if (result.code == 45) return new { status = "cycle" };
         if (result.code != 0 || result.stdout == null) return null;
         return SwiftTreeWindowsDirectory.DecodeLinuxListing(result.stdout);
+    }
+
+    private sealed class GitScope
+    {
+        public readonly Task<SwiftTreeWindowsFramedCore.ExecReply> Prepared;
+        public readonly Lazy<Task> Released;
+
+        public GitScope(Request request, SwiftTreeWindowsFramedCore core)
+        {
+            // The overlay may leave after Git has started writing its chunks.
+            // Let preparation settle before deleting the scope, even without a peer.
+            Prepared = core.Exec(request.machine, request.argv, request.timeout, CancellationToken.None);
+            Released = new Lazy<Task>(async () =>
+            {
+                try
+                {
+                    var reply = await Prepared;
+                    if (reply != null && reply.result != null && reply.result.code == 44) return;
+                }
+                catch (Exception) { }
+                try { await core.Exec(request.machine, request.cleanup, 30, CancellationToken.None); }
+                catch (Exception) { }
+            });
+        }
     }
 
     private static object ReadLocal(Request request)
@@ -78,6 +192,11 @@ internal static class SwiftTreeWindowsDirectoryServer
     private sealed class Request
     {
         public int id { get; set; }
+        public string kind { get; set; }
+        public string[] argv { get; set; }
+        public string scope { get; set; }
+        public string[] cleanup { get; set; }
+        public int timeout { get; set; }
         public string folder { get; set; }
         public string reason { get; set; }
         public string machine { get; set; }

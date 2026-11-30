@@ -1,10 +1,9 @@
 import { div } from "gpui-kit";
 import { Button, h_flex, Input, InputState, Scrollbar, v_flex, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { exec } from "herdr";
 import { searchContents } from "./content-search.js";
 import { readLinuxMachineState } from "./linux-watch.js";
 
-async function searchFailure(root, error) {
+async function searchFailure(root, error, readMachines) {
   const detail = error?.message || String(error);
   const machine = root.machine;
   if (machine && (detail.includes(machine + " is unreachable") ||
@@ -15,18 +14,19 @@ async function searchFailure(root, error) {
   if (/cannot (?:start|run) rg: (?:no such file or directory|program not found)/i.test(detail)) {
     return (machine ?? "로컬") + " · ripgrep (rg)를 찾을 수 없습니다";
   }
-  if (machine && await readLinuxMachineState(exec, machine) === "offline") {
+  if (machine && await readLinuxMachineState(readMachines, machine) === "offline") {
     return machine + " · SSH 연결 끊김";
   }
   return machine ? machine + " · 원격 ripgrep 검색 실패" : "로컬 ripgrep 검색 실패 · " + detail;
 }
 
 export class ContentSearchView {
-  constructor(cx, spaceId, getRoot, open, changeRoot) {
+  constructor(cx, spaceId, getRoot, open, changeRoot, access) {
     this.listId = "swifttree-content-results-" + spaceId;
     this.getRoot = getRoot;
     this.open = open;
     this.changeRoot = changeRoot;
+    this.access = access;
     this.input = InputState.new({ placeholder: "파일 내용 입력…" });
     this.listFocus = cx.focus_handle();
     this.scroll = VirtualListScrollHandle.new();
@@ -39,7 +39,7 @@ export class ContentSearchView {
       this.selected = -1;
       this.rows = [];
       this.message = "";
-      const revision = ++this.revision;
+      const revision = this.nextRevision();
       const root = this.searchRoot ?? this.getRoot();
       cx.notify();
       cx.timer.after(180, cx => {
@@ -54,8 +54,14 @@ export class ContentSearchView {
     return this.inputFocused ? "input" : null;
   }
 
+  nextRevision() {
+    this.runningSearch?.cancel();
+    this.runningSearch = null;
+    return ++this.revision;
+  }
+
   search(cx, root = this.searchRoot ?? this.getRoot()) {
-    const revision = ++this.revision;
+    const revision = this.nextRevision();
     const query = this.input.value();
     if (query.trim() && root?.folder && this.searchRoot?.key !== root.key) {
       this.changeRoot(this.searchRoot);
@@ -70,9 +76,11 @@ export class ContentSearchView {
     }
     this.message = "파일 내용 검색 중…";
     cx.notify();
+    const search = this.access.search();
+    this.runningSearch = search;
     cx.spawn(async cx => {
       try {
-        const { files, partial } = await searchContents(exec, root, query, this.includeHidden);
+        const { files, partial } = await searchContents(search.exec, root, query, this.includeHidden);
         if (revision !== this.revision) return;
         this.rows = files.flatMap(file => [{ file }, ...file.matches.map(match => ({ file, match }))]);
         this.message = partial
@@ -81,9 +89,11 @@ export class ContentSearchView {
         if (this.rows.length) this.scroll.scroll_to_item(0, "top");
       } catch (error) {
         if (revision !== this.revision) return;
-        const message = await searchFailure(root, error);
+        const message = await searchFailure(root, error, this.access.machines);
         if (revision !== this.revision) return;
         this.message = message;
+      } finally {
+        if (this.runningSearch === search) this.runningSearch = null;
       }
       cx.notify();
     });

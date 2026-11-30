@@ -16,16 +16,22 @@ internal sealed class SwiftTreeWindowsCoreBridge : IDisposable
 
     public SwiftTreeWindowsCoreBridge(string processId)
     {
+        executable = ResolveExecutable(processId);
+    }
+
+    internal static string ResolveExecutable(string processId)
+    {
         int id;
-        if (!int.TryParse(processId, out id) || id <= 0) return;
+        if (!int.TryParse(processId, out id) || id <= 0) return null;
         try
         {
             using (var core = Process.GetProcessById(id))
-                executable = core.MainModule.FileName;
+                return core.MainModule.FileName;
         }
         catch (ArgumentException) { }
         catch (System.ComponentModel.Win32Exception) { }
         catch (InvalidOperationException) { }
+        return null;
     }
 
     public CoreResult Execute(string machine, string[] argv, int timeout, bool dedicated = false)
@@ -140,5 +146,6 @@ internal sealed class SwiftTreeWindowsCoreBridge : IDisposable
         public bool timed_out { get; set; }
         public bool truncated { get; set; }
         public string stdout { get; set; }
+        public string stderr { get; set; }
     }
 }

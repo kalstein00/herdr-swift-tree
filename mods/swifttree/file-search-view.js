@@ -105,7 +105,7 @@ export class FileSearchView {
           : (path, descendant) => readWindowsDirectory(exec, appHome(), path,
               descendant ? "search-child" : "search", access, descendant ? root.folder : "");
         const readGitScope = root.machine
-          ? folder => linuxGitSearchScope(exec, folder, root.machine, current)
+          ? folder => linuxGitSearchScope(access, folder, root.machine, current)
           : folder => windowsGitSearchScope(exec, windowsHelperPath(appHome()), appHome(), folder, current);
         await collectFiles(root.folder, root.machine ? "/" : "\\", readDirectory, current,
           files => {

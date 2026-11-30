@@ -85,23 +85,23 @@ find "$1" -maxdepth 1 -type f \( -name 'paths' -o -name 'chunk-*' \) -delete
 rmdir -- "$1"
 `;
 
-export async function linuxGitSearchScope(exec, root, machine, current) {
-  const on = { on: machine };
+export async function linuxGitSearchScope(access, root, machine, current) {
   const scratch = `/tmp/.swifttree-search-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  let attempted = true;
   try {
-    const result = await exec("sh", ["-c", prepareLinuxGitScope, "swifttree", root, scratch], on);
-    if (result.code === 44) { attempted = false; return null; }
-    if (result.code !== 0) throw new Error("Remote Git file enumeration did not complete.");
+    const result = await access.prepareGitScope(machine, scratch,
+      ["sh", "-c", prepareLinuxGitScope, "swifttree", root, scratch],
+      ["sh", "-c", clearLinuxGitScope, "swifttree", scratch]);
+    if (result?.code === 44) return null;
+    if (result?.code !== 0) throw new Error(result?.error || "Remote Git file enumeration did not complete.");
     const { chunks, ignoreCase } = JSON.parse(result.stdout);
     return await readGitScope(chunks, ignoreCase, async index => {
       const suffix = String(index).padStart(8, "0");
-      const reply = await exec("cat", [`${scratch}/chunk-${suffix}`], on);
+      const reply = await access.exec("cat", [`${scratch}/chunk-${suffix}`], { on: machine });
       if (reply.code !== 0) throw new Error("Could not read the remote Git file list.");
       return reply.stdout;
     }, current);
   } finally {
-    if (attempted) await exec("sh", ["-c", clearLinuxGitScope, "swifttree", scratch], on).catch(() => {});
+    await access.releaseGitScope(scratch);
   }
 }
 

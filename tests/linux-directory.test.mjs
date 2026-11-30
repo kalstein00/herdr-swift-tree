@@ -12,6 +12,14 @@ const run = promisify(execFile);
 const folder = "/home/bench/Notes’ List\\fixtures";
 const machine = "registered-linux";
 
+test("a remote directory request never launches a CLI when its bridge is unavailable", async () => {
+  let launches = 0;
+  const exec = async () => { launches++; };
+  const result = await readLinuxDirectory(exec, "", folder, machine, async () => null);
+  assert.deepEqual(result, { status: "failed" });
+  assert.equal(launches, 0);
+});
+
 test("routes the literal Linux path and preserves ordered names and types", async context => {
   const temp = await realpath(tmpdir());
   const appHome = await mkdtemp(join(temp, "swift-tree-linux-test-"));

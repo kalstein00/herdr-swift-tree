@@ -20,7 +20,18 @@ async function waitForEndpoint(file, current, cx) {
   throw new Error("Windows watcher did not start.");
 }
 
-export async function connectWindowsService(args, current, cx) {
+export async function connectWindowsEndpoint({ port, token }) {
+  const socket = await connect("127.0.0.1", port);
+  try {
+    await socket.write(token);
+    return socket;
+  } catch (error) {
+    socket.close();
+    throw error;
+  }
+}
+
+export async function connectWindowsService(args, current, cx, onEndpoint) {
   const home = appHome();
   const scratch = `${home}/.swifttree-watch-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const endpoint = `${scratch}/endpoint.json`;
@@ -29,16 +40,11 @@ export async function connectWindowsService(args, current, cx) {
     if (!current()) return null;
     const { code } = await exec(windowsHelperPath(home), [...args, endpoint]);
     if (code !== 0) throw new Error("Could not launch the Windows worker.");
-    const { port, token } = await waitForEndpoint(endpoint, current, cx);
+    const address = await waitForEndpoint(endpoint, current, cx);
     if (!current()) return null;
-    const socket = await connect("127.0.0.1", port);
-    try {
-      await socket.write(token);
-      return socket;
-    } catch (error) {
-      socket.close();
-      throw error;
-    }
+    const socket = await connectWindowsEndpoint(address);
+    if (current()) onEndpoint?.(address);
+    return socket;
   } finally {
     await unlink(endpoint).catch(() => {});
     await unlink(`${endpoint}.tmp`).catch(() => {});

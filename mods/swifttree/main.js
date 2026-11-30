@@ -99,6 +99,7 @@ export default class SwiftTree extends View {
     this.previewWarmup = config?.role === "preview-warmup";
     if (this.previewWarmup) {
       if (!checking()) {
+        this.directoryAccess = createDirectoryAccess(cx, "warmup");
         cx.spawn(warmWindowsPreview);
         this.listenForCommands(cx);
       }
@@ -120,7 +121,7 @@ export default class SwiftTree extends View {
     this.previewEditor = null;
     this.contentSearchBySpace = new Map();
     if (!checking()) {
-      this.directoryAccess = createDirectoryAccess(cx);
+      this.directoryAccess = createDirectoryAccess(cx, "panel");
       this.windowsPreview = createWindowsPreview(cx);
       this.pathInput = InputState.new({ placeholder: "/path/to/folder" });
       this.pathInput.on("submit", (_event, cx) => this.submitRemotePath(this.scope, cx));
@@ -185,7 +186,7 @@ export default class SwiftTree extends View {
               if (previous && this.contentSpaceId === spaceId && this.preview?.searchRoot === previous) {
                 this.clearPreview();
               }
-            });
+            }, this.directoryAccess);
           this.contentSearchBySpace.set(spaceId, this.contentSearch);
           cx.notify();
         });
@@ -418,7 +419,7 @@ export default class SwiftTree extends View {
             previous.clear();
             revision = remote.revision;
           }
-          const result = await readLinuxWatch(exec, root.machine, openedTreeFolders(root), previous, current);
+          const result = await readLinuxWatch(this.directoryAccess.exec, root.machine, openedTreeFolders(root), previous, current);
           if (!current() || !result) return;
           if (revision !== remote.revision) continue;
           const { fingerprints, longPoll } = result;
@@ -454,7 +455,7 @@ export default class SwiftTree extends View {
   async checkRemoteConnection(root, cx, recovering = false) {
     const remote = root.remote;
     const revision = remote.revision;
-    remote.probe ??= readLinuxMachineState(exec, root.machine).finally(() => { remote.probe = null; });
+    remote.probe ??= readLinuxMachineState(this.directoryAccess.machines, root.machine).finally(() => { remote.probe = null; });
     const state = await remote.probe;
     if (state !== "offline" || this.root !== root || remote.revision !== revision) return state;
     if (remote.offline && !recovering) return state;

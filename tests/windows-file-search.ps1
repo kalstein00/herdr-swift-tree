@@ -23,6 +23,8 @@
     [switch]$ContentSshClickPreview,
     [switch]$ContentSshDelay,
     [switch]$ContentSshSuperseded,
+    [ValidateSet('cleanup', 'concurrency')][string]$SshBridgeRegression,
+    [string]$SshBridgeMachine,
     [string]$AlternateContentPane,
     [string]$OtherContentSpaceTerminal,
     [switch]$Measure
@@ -95,7 +97,7 @@ function Save-HerdrShot([string]$Name) {
     return $path
 }
 
-function Assert-HerdrText([string]$Name, [int[]]$Crop, [string[]]$Labels, [string[]]$Excluded = @(), [switch]$Timestamp, [int]$Scale = 1) {
+function Assert-HerdrText([string]$Name, [int[]]$Crop, [string[]]$Labels, [string[]]$Excluded = @(), [switch]$Timestamp, [int]$Scale = 1, [switch]$ReturnText) {
     $ocr = Join-Path $PSScriptRoot 'assert_herdr_panel.py'
     $excludeArgs = foreach ($label in $Excluded) { '--exclude'; $label }
     $deadline = [Diagnostics.Stopwatch]::StartNew()
@@ -106,6 +108,7 @@ function Assert-HerdrText([string]$Name, [int[]]$Crop, [string[]]$Labels, [strin
         if ($LASTEXITCODE -eq 0) {
             Write-Host "PASS $Name at $path"
             if ($Timestamp) { return $observed }
+            if ($ReturnText) { return ($result -join [Environment]::NewLine) }
             return
         }
     } while ($deadline.Elapsed.TotalSeconds -lt $(if ($Measure) {45} else {8}))
@@ -120,6 +123,74 @@ if ($before.layout -ne 'swifttree' -or !$before.focused_pane -or
 $listing = & $app ls | Out-String | ConvertFrom-Json
 $activeSpace = $listing.spaces | Where-Object active
 $activeTab = $activeSpace.tabs | Where-Object active
+
+if ($SshBridgeRegression) {
+    if (!$SshBridgeMachine -or $activeSpace.machine -ne $SshBridgeMachine) {
+        throw 'Start in the regression fixture SSH space and supply its machine.'
+    }
+    function Invoke-BridgeFixture([string]$Program) {
+        hc exec --json --on $SshBridgeMachine -- sh -c $Program | ConvertFrom-Json
+    }
+    function Wait-BridgeFixture([string]$Condition) {
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            if ((Invoke-BridgeFixture $Condition).code -eq 0) { return }
+            Start-Sleep -Milliseconds 100
+        } while ($clock.Elapsed.TotalSeconds -lt 7)
+        throw "Fixture condition did not occur: $Condition"
+    }
+    function Enter-BridgeQuery([string]$Query) {
+        $keys = $Query.ToUpperInvariant().ToCharArray() | ForEach-Object { '{0:X}' -f [int]$_ }
+        Send-HerdrKeys (@('11+41') + $keys)
+    }
+    $panel = @(1810, 65, 560, 440)
+    if ($SshBridgeRegression -eq 'cleanup') {
+        try {
+            Send-HerdrKeys @('11+50')
+            Wait-BridgeFixture 'test -s ~/bridge-gates/split-ready'
+            $searchOverlay = (Get-HerdrStatus).overlays
+            if (!$searchOverlay.Count) { throw 'The gated Ctrl+P overlay is not open.' }
+            Send-HerdrKeys @('1b')
+            $remaining = (Get-HerdrStatus).overlays
+            if ($searchOverlay | Where-Object { $_ -in $remaining }) { throw 'Esc did not close Ctrl+P.' }
+            Wait-BridgeFixture 'touch ~/bridge-gates/release-split'
+            Wait-BridgeFixture 'd=$(cat ~/bridge-gates/split-ready); test ! -e "$d"'
+            Save-HerdrShot 'git-scope-cleaned' | Out-Host
+        } finally {
+            Invoke-BridgeFixture 'touch ~/bridge-gates/release-split' | Out-Null
+        }
+        return
+    }
+
+    Send-HerdrKeys @('click=1967,106')
+    $tree = Assert-HerdrText 'pressure-tree-ready' $panel @('Alpha', 'Beta') -Scale 2 -ReturnText
+    if ($tree -notmatch 'BridgeWatchProof\.txt') { Send-HerdrKeys @('click=1880,210') }
+    Assert-HerdrText 'pressure-folder-open' $panel @('BridgeWatchProof.txt') -Scale 2
+    try {
+        Send-HerdrKeys @('11+10+46')
+        foreach ($index in 1..3) {
+            $query = "holdneedle$index"
+            Enter-BridgeQuery $query
+            Wait-BridgeFixture ('test -f ~/bridge-gates/' + $query)
+        }
+        $failures = @()
+        Send-HerdrKeys @('click=1967,106')
+        Wait-BridgeFixture 'touch ~/bridge-proof/Alpha/PressureWatchProof.txt'
+        try { Assert-HerdrText 'pressure-watch' $panel @('PressureWatchProof.txt') -Scale 2 }
+        catch { $failures += $_.Exception.Message }
+        Wait-BridgeFixture 'kill -0 "$(cat ~/bridge-gates/holdneedle3)"'
+        Send-HerdrKeys @('11+10+46')
+        Enter-BridgeQuery 'latestbridgeproof'
+        try { Assert-HerdrText 'pressure-latest' $panel @('LatestProof.txt', 'LatestBridgeProof') -Scale 2 }
+        catch { $failures += $_.Exception.Message }
+        Wait-BridgeFixture 'test ! -e ~/bridge-gates/release-rg'
+        if ($failures.Count) { throw ($failures -join [Environment]::NewLine) }
+        Wait-BridgeFixture 'for i in 1 2 3; do p=$(cat ~/bridge-gates/holdneedle$i); if kill -0 "$p" 2>/dev/null; then exit 1; fi; done'
+    } finally {
+        Invoke-BridgeFixture 'touch ~/bridge-gates/release-rg' | Out-Null
+    }
+    return
+}
 $terminalAddress = ($activeTab.terminals | Where-Object pane -eq $before.focused_pane).terminal
 if (!$terminalAddress) { throw 'No terminal is associated with the focused pane.' }
 & $app do layout.hide --id panel | Out-String | Out-Null

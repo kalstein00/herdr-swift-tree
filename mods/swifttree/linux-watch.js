@@ -34,7 +34,7 @@ function directoryBatches(folders, previous) {
   let size = 0;
   for (const folder of folders) {
     const fingerprint = previous.get(folder) ?? "";
-    // The Windows process carries both these arguments and the fixed shell program.
+    // Bound the request size before forwarding it to the remote shell.
     const argumentSize = 2 * (folder.path.length + fingerprint.length) + 8;
     if (size && size + argumentSize > 18000) {
       batches.push([]);
@@ -65,11 +65,10 @@ export async function readLinuxWatch(exec, machine, folders, previous, current) 
   return { fingerprints, longPoll };
 }
 
-export async function readLinuxMachineState(exec, machine) {
+export async function readLinuxMachineState(readMachines, machine) {
   try {
-    const { code, stdout } = await exec("hc", ["machine", "ls", "--json"], { timeout: 3000 });
-    if (code !== 0) return null;
-    const { machines } = JSON.parse(stdout);
+    const { machines } = await readMachines() ?? {};
+    if (!Array.isArray(machines)) return null;
     const state = machines.find(row => row.name === machine)?.state;
     if (state === "connected") return "connected";
     if (state === "unreachable" || state === "connecting") return "offline";

@@ -313,3 +313,12 @@ NTFS 검증과 같은 Alpha 및 Bravo 동명 파일 구조를 SSH Linux에 만�
 NTFS와 SSH Git 트리의 각 루트에 MeasureNeedleA.txt와 RefreshProof.txt를 두고, 64개 직계 폴더마다 160개 파일을 넣는다. 각 트리의 일반 파일은 총 10,242개다. 각 space에서 -Measure로 1600×1025 참조 캡처를 만든 뒤 scripts/file_search_benchmark.py에 창 HWND, 참조 폴더, 출력 폴더를 넘긴다. 이 스크립트는 기존 Windows Graphics Capture 경로로 세 번 반복해 Ctrl+P·검색어 입력부터 첫 일치 프레임까지와 열거 완료 후 검색어 수정부터 갱신 프레임까지의 QPC 수치를 기록한다. 입력 시퀀스 전송 시간이 포함되며 목표 지연으로 사용하지 않는다. 실제 측정은 samples.json과 판정한 프레임을 남긴다.
 
 파일 이름 검색의 큰따옴표 검증은 합성 루트에 MainRS.txt(본문 EXACT QUOTE PROOF)와 RogueSkip.txt를 놓고 windows-file-search.ps1을 -QuotedMatch로 실행한다. rs에 두 파일이 나타나며 MainRS.txt가 먼저 와야 한다. "rs"에는 MainRS.txt만 나타나야 하고 Enter로 본문을 확인한다.
+
+### 상주 SSH 연결의 검색 취소 및 감시 경합
+
+격리 SSH 계정에 Git으로 초기화한 `~/bridge-proof`를 준비한다. `Alpha/BridgeWatchProof.txt`와 본문이 `LatestBridgeProof`인 `LatestProof.txt`를 둔다. 원격 터미널을 연 뒤 2378×1526 네이티브 캡처에서 오른쪽 Files 패널을 표시한다. 각 실행 전 `~/bridge-gates`의 표식과 `Alpha/PressureWatchProof.txt`를 초기화한다.
+
+- `-SshBridgeRegression cleanup -SshBridgeMachine <머신>`에는 격리 계정의 `split` 실행기를 사용한다. 실행기는 실제 GNU split이 `/tmp/.swifttree-search-*/chunk-*`를 생성한 뒤 그 디렉터리의 절대 경로를 `~/bridge-gates/split-ready`에 기록하고 `release-split`을 기다린다. Ctrl+P를 Esc로 닫고 보류를 풀면 해당 디렉터리 전체가 사라져야 한다.
+- `-SshBridgeRegression concurrency -SshBridgeMachine <머신>`에는 `holdneedle1`, `holdneedle2`, `holdneedle3` 인자가 들어온 `rg` 호출에만 적용되는 실행기를 사용한다. `~/bridge-gates/<검색어>`에 실행기의 PID를 쓰고 `release-rg`를 기다린 뒤 실제 `rg`에 인자를 전달한다. 세 검색이 실제로 시작된 뒤에도 열린 폴더에 만든 `PressureWatchProof.txt`가 나타나고, 세 번째 검색을 풀기 전에 입력한 `latestbridgeproof`가 결과를 표시해야 한다. 대체된 세 실행기의 PID도 모두 종료됐는지 확인한다.
+
+Windows 프로세스 시작 이벤트를 수집할 때는 이미 상주 연결이 준비된 뒤 두 시나리오의 시작과 끝을 기록한다. 격리 Herdr 창 또는 SwiftTree 작업자에서 시작한 `hc.exe`, `herdr-core.exe`, `ssh.exe`를 확인한다. Herdr 기본 사이드바의 머신 목록 조회와 Herdr의 Git 브랜치 조회는 명령줄과 부모 PID로 식별한다. 검증 후 격리 계정의 실행기를 제거한다.

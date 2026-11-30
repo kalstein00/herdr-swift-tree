@@ -71,8 +71,9 @@ export async function readLinuxDirectory(exec, appHome, folder, machine, access,
     : listFolder;
   const context = searchRoot ? searchRoot.replace(/\/+$/, "") || "/" : ancestors;
   try {
-    const fast = await access?.({ machine, folder, script, ancestors: context });
-    if (fast) return fast;
+    if (access) {
+      return await access({ machine, folder, script, ancestors: context }) ?? { status: "failed" };
+    }
     // Keep the core's base64 output so names are decoded strictly on Windows.
     const { stdout } = await exec("hc", [
       "exec", "--json", "--on", machine, "--", "sh", "-c", script, "swifttree", folder, context,

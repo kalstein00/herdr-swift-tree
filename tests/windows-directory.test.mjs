@@ -51,8 +51,27 @@ test("reads literal NTFS paths and follows the default numeric Explorer collatio
   const executable = join(root, "mods", "swifttree", "swifttree-windows.exe");
   await writeFile(join(root, "connect"), `
     const { writeFileSync } = require("node:fs");
-    process.stdin.once("data", () => writeFileSync("blocked-" + process.pid, ""));
-    process.stdin.resume();
+    let input = Buffer.alloc(0);
+    let framed = false;
+    process.stdin.on("data", chunk => {
+      input = Buffer.concat([input, chunk]);
+      if (!framed) {
+        const newline = input.indexOf(10);
+        if (newline < 0) return;
+        const hello = JSON.parse(input.subarray(0, newline));
+        input = input.subarray(newline + 1);
+        framed = hello.method === "hello" && hello.params.framed;
+        if (!framed) return;
+        console.log(JSON.stringify({ jsonrpc: "2.0", id: hello.id, result: { framed: true } }));
+      }
+      while (input.length >= 9) {
+        const end = 9 + input.readUInt32LE(5);
+        if (input.length < end) return;
+        const call = JSON.parse(input.subarray(9, end));
+        input = input.subarray(end);
+        if (call.method === "machine.exec") writeFileSync("blocked-" + process.pid + "-" + call.id, "");
+      }
+    });
   `);
   const encoded = [process.pid, endpoint].map(value => Buffer.from(String(value)).toString("base64"));
   const server = spawn(executable, ["directory-worker", ...encoded], { cwd: root, windowsHide: true, stdio: "ignore" });
@@ -89,8 +108,8 @@ test("reads literal NTFS paths and follows the default numeric Explorer collatio
         id, machine: "stalled-test-core", folder: "/synthetic", script: "exit 1",
       }) + "\n").join(""));
       for (let attempt = 0; attempt < 40 && blocked.length < 2; attempt++) {
-        blocked = (await readdir(root)).filter(name => /^blocked-\d+$/.test(name))
-          .map(name => Number(name.slice("blocked-".length)));
+        blocked = (await readdir(root)).map(name => /^blocked-(\d+)-(\d+)$/.exec(name))
+          .filter(Boolean);
         if (blocked.length < 2) await setTimeout(25);
       }
       assert.equal(blocked.length, 2, "both bridge reads must be waiting when the client closes");
@@ -98,7 +117,8 @@ test("reads literal NTFS paths and follows the default numeric Explorer collatio
       socket.destroy();
     }
     assert.deepEqual(await Promise.race([exit, setTimeout(3000, null, { ref: false })]), [0, null]);
-    for (const pid of blocked) assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+    assert.equal(new Set(blocked.map(match => match[1])).size, 1, "both calls must share a single Core process");
+    assert.throws(() => process.kill(Number(blocked[0][1]), 0), { code: "ESRCH" });
   } finally {
     if (server.exitCode == null && server.signalCode == null) server.kill();
     await exit;
