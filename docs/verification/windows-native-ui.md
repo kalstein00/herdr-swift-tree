@@ -322,6 +322,10 @@ NTFS와 SSH Git 트리의 각 루트에 MeasureNeedleA.txt와 RefreshProof.txt�
 
 같은 격리 프로필의 `settings.json`에서 `core`에 인자를 전달하는 `.cmd` 래퍼의 절대 경로를 지정하고 다시 검사한다. 첫 조회·감시·두 검색을 확인한 뒤 작업자 아래의 `hc connect`만 종료한다. Herdr 창과 작업자 PID가 유지되고 새 상주 연결이 한 번 준비되어야 한다. 외부 SSH에서 만든 새 파일이 트리에 나타나고 파일명 및 내용 검색에서 반환되는지 확인한다. Windows 로컬 터미널로 바꾸고 Ctrl+Shift+F로 합성 파일의 본문을 찾는다.
 
+첫 시작 지연을 검증할 때는 격리 프로필에 설치한 후보의 `connectWindowsService`에서 `start-directory`를 실행하기 직전에만 보류를 주입한다. SSH 터미널을 포커스하고 `herdr-app do layout.show --id panel`과 `herdr-app do layout.select --stack panel-body --child files`를 실행한다. 10초 이상 보류 중에는 **Loading folder…**가 표시되고, 보류를 풀면 목록이 열려야 한다. 별도 실행에서 같은 지점에 실패를 주입해 **Could not read folder**와 **Live updates unavailable**가 표시되고, 실패 조건을 풀면 조회와 감시가 복구되는지 확인한다. VS Code Explorer는 초기 트리 입력이 끝날 때까지 진행 상태를 유지하며, Remote 파일시스템 공급자는 원격 환경이 준비될 때까지 활성화를 기다린다. SwiftTree는 Herdr의 별도 Windows 작업자 준비도 첫 폴더 조회에 포함한다. [VS Code Explorer](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/contrib/files/browser/views/explorerView.ts#L825-L862) · [VS Code 원격 파일시스템](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/services/remote/common/remoteFileSystemProviderClient.ts#L17-L43)
+
+이전 실행에서 남은 시작 기록은 격리 프로필의 `shared.json`에 만료되지 않은 `swifttree-directory-endpoint`의 `launchId`와 `until`을 넣어 재현한다. `swifttree-preview-warmup` 블록이 없는 복제 레이아웃에서 기록 만료 전에 자체 작업자로 첫 목록이 열려야 한다. 작업자 교체를 검증할 때는 warmup 블록이 있는 두 레이아웃을 준비한다. 첫 작업자를 보류한 상태에서 SSH 터미널의 Ctrl+P 검색창을 열고, 검색어를 입력한 채 `herdr-app do layout.switch --name <복제 레이아웃>`으로 전환한다. 새 작업자의 보류를 풀고 같은 검색창에서 결과를 확인한다. 이어서 SSH 파일명과 `rg` 내용 검색을 실행하고, 진단 이벤트의 연결 PID를 Windows 프로세스 시작 이벤트와 대조한다. 검증이 끝나면 보류와 합성 레이아웃을 제거하고 격리 프로필을 복원한다.
+
 ### 상주 SSH 연결의 검색 취소 및 감시 경합
 
 격리 SSH 계정에 Git으로 초기화한 `~/bridge-proof`를 준비한다. `Alpha/BridgeWatchProof.txt`와 본문이 `LatestBridgeProof`인 `LatestProof.txt`를 둔다. 원격 터미널을 연 뒤 2378×1526 네이티브 캡처에서 오른쪽 Files 패널을 표시한다. 각 실행 전 `~/bridge-gates`의 표식과 `Alpha/PressureWatchProof.txt`를 초기화한다.

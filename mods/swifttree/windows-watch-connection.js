@@ -3,8 +3,13 @@ import { connect } from "net";
 import { appHome, exec, readTextFile } from "herdr";
 import { windowsHelperPath } from "./windows-directory.js";
 
+const launchTimeout = 30000;
+const endpointTimeout = 4500;
+// Allow time for the local socket and filesystem operations as well as the two waits.
+export const windowsServiceStartupTimeout = launchTimeout + endpointTimeout + 1000;
+
 async function waitForEndpoint(file, current, cx) {
-  const deadline = Date.now() + 4500;
+  const deadline = Date.now() + endpointTimeout;
   while (current() && Date.now() < deadline) {
     const text = await readTextFile(file);
     if (text !== null) {
@@ -38,7 +43,7 @@ export async function connectWindowsService(args, current, cx, onEndpoint) {
   await mkdir(scratch);
   try {
     if (!current()) return null;
-    const { code } = await exec(windowsHelperPath(home), [...args, endpoint]);
+    const { code } = await exec(windowsHelperPath(home), [...args, endpoint], { timeout: launchTimeout });
     if (code !== 0) throw new Error("Could not launch the Windows worker.");
     const address = await waitForEndpoint(endpoint, current, cx);
     if (!current()) return null;

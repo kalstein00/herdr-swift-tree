@@ -1,9 +1,10 @@
 import { exec, layout, setShared, shared } from "herdr";
-import { connectWindowsEndpoint, connectWindowsService, readWindowsMessages } from "./windows-watch-connection.js";
+import { connectWindowsEndpoint, connectWindowsService, readWindowsMessages, windowsServiceStartupTimeout } from "./windows-watch-connection.js";
 import { recordSshCoreConnection, recordSshDiagnostic, sshDiagnosticsRecording } from "./ssh-diagnostics.js";
 
 const endpointKey = "swifttree-directory-endpoint";
 const retryDelay = 1000;
+const warmupDiscoveryTimeout = 8000;
 const commandTimeout = 30000;
 
 function hasWarmup(node) {
@@ -11,20 +12,29 @@ function hasWarmup(node) {
 }
 
 async function connectShared(current, cx) {
-  const deadline = Date.now() + (hasWarmup(layout()) ? 8000 : 1000);
+  const started = Date.now();
+  const deadline = started + warmupDiscoveryTimeout + windowsServiceStartupTimeout;
+  let launch;
   let failedToken;
-  while (current() && Date.now() < deadline) {
-    const endpoint = shared(endpointKey);
-    if (endpoint && endpoint.token !== failedToken) {
+  while (current()) {
+    const worker = shared(endpointKey);
+    if (worker?.token && worker.token !== failedToken) {
       try {
-        return await connectWindowsEndpoint(endpoint);
+        return { socket: await connectWindowsEndpoint(worker), outcome: "ready" };
       } catch {
-        failedToken = endpoint.token;
+        failedToken = worker.token;
       }
     }
+    const now = Date.now();
+    const warmup = hasWarmup(layout());
+    if (warmup && worker?.launchId && now < worker.until) launch = worker;
+    if (warmup && launch && worker?.launchId === launch.launchId && worker.failed) return { outcome: "launch-failed" };
+    // A replacement launch can take over, within the original attachment's overall limit.
+    const until = warmup ? Math.min(launch?.until ?? (started + warmupDiscoveryTimeout), deadline) : started + retryDelay;
+    if (now >= until) return { outcome: "attach-timeout" };
     await new Promise(resolve => cx.timer.after(50, resolve));
   }
-  return null;
+  return { outcome: "cancelled" };
 }
 
 export function createDirectoryAccess(cx, role) {
@@ -35,6 +45,7 @@ export function createDirectoryAccess(cx, role) {
   let lastWatch;
   let active = null;
   let startup = null;
+  let ownedLaunchId;
   let restartAfter = 0;
   let ownerRetry = retryDelay;
   let closed = false;
@@ -56,12 +67,20 @@ export function createDirectoryAccess(cx, role) {
     if (closed || startup || Date.now() < restartAfter) return startup;
     let ready;
     startup = new Promise(resolve => { ready = resolve; });
+    const started = Date.now();
+    const pendingLaunch = owner ? { launchId: `${client}:${started}`, until: started + windowsServiceStartupTimeout } : null;
+    if (pendingLaunch) {
+      ownedLaunchId = pendingLaunch.launchId;
+      setShared(endpointKey, pendingLaunch);
+    }
     cx.spawn(async cx => {
       const pending = new Map();
       let socket;
       let published;
+      let launchFailed = false;
       const current = () => !closed;
       const publish = endpoint => {
+        if (pendingLaunch && shared(endpointKey)?.launchId !== pendingLaunch.launchId) return;
         published = endpoint;
         setShared(endpointKey, endpoint);
       };
@@ -70,8 +89,9 @@ export function createDirectoryAccess(cx, role) {
           socket = await launch(current, cx, publish);
         } else {
           const started = Date.now();
-          socket = await connectShared(current, cx);
-          recordSshDiagnostic("worker_attach", socket ? "ready" : closed ? "cancelled" : "attach-timeout",
+          const attached = await connectShared(current, cx);
+          socket = attached.socket;
+          recordSshDiagnostic("worker_attach", closed ? "cancelled" : attached.outcome,
             { client, elapsedMs: Date.now() - started });
           // Custom layouts can omit the background block.
           if (!socket && current() && !hasWarmup(layout())) {
@@ -87,9 +107,13 @@ export function createDirectoryAccess(cx, role) {
           if (receive) receive(reply.result ?? reply.listing ?? null, reply.diagnostic);
         }, 48 * 1024 * 1024);
       } catch {
+        launchFailed = Boolean(pendingLaunch && !socket && !closed);
         // The next request can attach to a replacement worker.
       } finally {
-        if (published && shared(endpointKey)?.token === published.token) setShared(endpointKey, null);
+        const worker = shared(endpointKey);
+        if (pendingLaunch && worker?.launchId === pendingLaunch.launchId) {
+          setShared(endpointKey, launchFailed ? { launchId: pendingLaunch.launchId, failed: true } : null);
+        } else if (published && worker?.token === published.token) setShared(endpointKey, null);
         active = null;
         ready(null);
         for (const receive of pending.values()) receive(null, null, "disconnected");
@@ -130,7 +154,7 @@ export function createDirectoryAccess(cx, role) {
     };
     const connecting = active ?? start();
     // Local reads have their own native fallback while the core starts.
-    if (!request.kind && !request.machine && !active && !shared(endpointKey)) return null;
+    if (!request.kind && !request.machine && !active && !shared(endpointKey)?.token) return null;
     const connection = await connecting;
     if (closed || search?.cancelled) return cancelled;
     if (!connection || connection.pending.size >= 32) {
@@ -199,6 +223,7 @@ export function createDirectoryAccess(cx, role) {
   requestDirectory.machines = () => requestDirectory({ kind: "machines" }, 3000, null, "machine_probe");
   requestDirectory.close = () => {
     closed = true;
+    if (ownedLaunchId && shared(endpointKey)?.launchId === ownedLaunchId) setShared(endpointKey, null);
     active?.socket.close();
   };
   return requestDirectory;
