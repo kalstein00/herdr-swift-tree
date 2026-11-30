@@ -658,7 +658,6 @@ export default class SwiftTree extends View {
           request.partial = result.partial;
           request.version = result.version;
           request.prefixHash = result.prefixHash;
-          request.corePid = result.corePid;
           if (match) {
             let lines = content.split("\n");
             let startLine = 1;
@@ -668,7 +667,7 @@ export default class SwiftTree extends View {
               let column = Math.max(0, match.start - 512);
               if (/[\uDC00-\uDFFF]/.test(match.text[column] ?? "")) column--;
               const context = await this.windowsPreview.readMatch(
-                { path: entry.path, line: match.line, column, version: result.version, machine, corePid: result.corePid }, current);
+                { path: entry.path, line: match.line, column, version: result.version, machine }, current);
               if (!current()) return;
               if (context) {
                 lines = context.lines;

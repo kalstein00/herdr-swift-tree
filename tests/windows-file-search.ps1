@@ -144,8 +144,8 @@ if ($SshDiagnostics) {
             Assert-HerdrText 'ssh-diagnostics-copied' $dialog @('로그를 복사')
             $copied = Get-Clipboard -Raw
             $records = @($copied.Trim() -split '\r?\n' | ConvertFrom-Json)
-            if (!($records | Where-Object stage -eq 'pid_lookup')) {
-                throw 'Clipboard is missing the recorded Core PID lookup.'
+            if (!($records | Where-Object { $_.stage -eq 'core_connect' -and $_.outcome -eq 'ready' })) {
+                throw 'Clipboard is missing the recorded Core connection.'
             }
         } finally {
             if ($null -ne $previousClipboard) { Set-Clipboard -Value $previousClipboard }

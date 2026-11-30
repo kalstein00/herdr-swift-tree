@@ -11,32 +11,17 @@ internal sealed class SwiftTreeWindowsCoreBridge : IDisposable
     private readonly Stack<Connection> idle = new Stack<Connection>();
     private readonly HashSet<Connection> connections = new HashSet<Connection>();
     private readonly SemaphoreSlim slots = new SemaphoreSlim(2);
-    private readonly string executable;
+    private readonly Func<string> findExecutable;
+    private string executable;
     private bool disposed;
 
-    public SwiftTreeWindowsCoreBridge(string processId)
+    public SwiftTreeWindowsCoreBridge(Func<string> findExecutable)
     {
-        executable = ResolveExecutable(processId);
-    }
-
-    internal static string ResolveExecutable(string processId)
-    {
-        int id;
-        if (!int.TryParse(processId, out id) || id <= 0) return null;
-        try
-        {
-            using (var core = Process.GetProcessById(id))
-                return core.MainModule.FileName;
-        }
-        catch (ArgumentException) { }
-        catch (System.ComponentModel.Win32Exception) { }
-        catch (InvalidOperationException) { }
-        return null;
+        this.findExecutable = findExecutable;
     }
 
     public CoreResult Execute(string machine, string[] argv, int timeout, bool dedicated = false)
     {
-        if (executable == null) return null;
         if (!dedicated) slots.Wait();
         Connection connection = null;
         bool reusable = false;
@@ -45,6 +30,8 @@ internal sealed class SwiftTreeWindowsCoreBridge : IDisposable
             lock (gate)
             {
                 if (disposed) return null;
+                if (executable == null) executable = findExecutable();
+                if (executable == null) return null;
                 connection = dedicated || idle.Count == 0 ? new Connection(executable) : idle.Pop();
                 connections.Add(connection);
             }
@@ -87,17 +74,7 @@ internal sealed class SwiftTreeWindowsCoreBridge : IDisposable
 
         public Connection(string executable)
         {
-            process = Process.Start(new ProcessStartInfo
-            {
-                FileName = executable,
-                Arguments = "connect",
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                StandardOutputEncoding = new UTF8Encoding(false, true),
-            });
+            process = SwiftTreeWindowsCoreProcess.StartConnect(executable);
             process.ErrorDataReceived += (sender, data) => { };
             process.BeginErrorReadLine();
             input = new StreamWriter(process.StandardInput.BaseStream, new UTF8Encoding(false, true)) { AutoFlush = true };

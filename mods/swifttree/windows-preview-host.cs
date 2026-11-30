@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
@@ -24,7 +23,7 @@ internal sealed class SwiftTreePreviewHost : Form
     private readonly TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
     private readonly string tracePath = Environment.GetEnvironmentVariable("SWIFTTREE_PREVIEW_TRACE");
     private readonly object traceGate = new object();
-    private readonly Dictionary<string, SwiftTreeWindowsCoreBridge> cores = new Dictionary<string, SwiftTreeWindowsCoreBridge>();
+    private readonly SwiftTreeWindowsCoreBridge core;
     private readonly WebView2 web = new WebView2 { Dock = DockStyle.Fill };
     private readonly Label status = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter };
     private readonly Timer ownerTimer = new Timer { Interval = 250 };
@@ -40,6 +39,7 @@ internal sealed class SwiftTreePreviewHost : Form
         ownerProcess = owner;
         this.registry = registry;
         this.build = build;
+        core = new SwiftTreeWindowsCoreBridge(() => SwiftTreeWindowsCoreProcess.FindExecutable(owner.Id, Path.GetDirectoryName(registry)));
         Text = "SwiftTree expanded preview";
         StartPosition = FormStartPosition.Manual;
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -283,8 +283,7 @@ internal sealed class SwiftTreePreviewHost : Form
                         break;
                     case "read-match":
                         if (command.id <= 0 || command.line < 1 || command.line > Int32.MaxValue - 6 || command.column < 0 ||
-                            String.IsNullOrEmpty(command.path) || String.IsNullOrEmpty(command.version) ||
-                            (command.machine != null && String.IsNullOrEmpty(command.corePid))) return;
+                            String.IsNullOrEmpty(command.path) || String.IsNullOrEmpty(command.version)) return;
                         Task.Run(() => ReadMatchContext(command, send));
                         break;
                     case "open":
@@ -411,26 +410,13 @@ internal sealed class SwiftTreePreviewHost : Form
     {
         if (request.machine == null)
             return new SwiftTreePreviewFile(request.path, prefixOnly ? SwiftTreePreviewText.PrefixBytes : Int64.MaxValue);
-        return new SwiftTreeLinuxPreviewFile(CoreFor(request.corePid), request.machine, request.path, request.version, prefixOnly);
+        return new SwiftTreeLinuxPreviewFile(core, request.machine, request.path, request.version, prefixOnly);
     }
 
     private void VerifySource(Request request)
     {
         if (request.machine == null) SwiftTreePreviewFile.VerifyPath(request.path, request.version);
-        else SwiftTreeLinuxPreviewFile.VerifyPath(CoreFor(request.corePid), request.machine, request.path, request.version);
-    }
-
-    private SwiftTreeWindowsCoreBridge CoreFor(string processId)
-    {
-        lock (cores)
-        {
-            string key = processId ?? "";
-            SwiftTreeWindowsCoreBridge core;
-            if (cores.TryGetValue(key, out core)) return core;
-            core = new SwiftTreeWindowsCoreBridge(key);
-            cores.Add(key, core);
-            return core;
-        }
+        else SwiftTreeLinuxPreviewFile.VerifyPath(core, request.machine, request.path, request.version);
     }
 
     private void DocumentFailed(Request request, int revision, Exception error)
@@ -499,8 +485,7 @@ internal sealed class SwiftTreePreviewHost : Form
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
         ownerTimer.Dispose();
-        lock (cores)
-            foreach (var core in cores.Values) core.Dispose();
+        core.Dispose();
         Application.ExitThread();
     }
 
@@ -549,7 +534,6 @@ internal sealed class SwiftTreePreviewHost : Form
         public string version { get; set; }
         public string prefixHash { get; set; }
         public string machine { get; set; }
-        public string corePid { get; set; }
     }
 
     [StructLayout(LayoutKind.Sequential)]

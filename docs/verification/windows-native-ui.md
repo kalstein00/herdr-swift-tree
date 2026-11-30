@@ -314,6 +314,14 @@ NTFS와 SSH Git 트리의 각 루트에 MeasureNeedleA.txt와 RefreshProof.txt�
 
 파일 이름 검색의 큰따옴표 검증은 합성 루트에 MainRS.txt(본문 EXACT QUOTE PROOF)와 RogueSkip.txt를 놓고 windows-file-search.ps1을 -QuotedMatch로 실행한다. rs에 두 파일이 나타나며 MainRS.txt가 먼저 와야 한다. "rs"에는 MainRS.txt만 나타나야 하고 Enter로 본문을 확인한다.
 
+### 첫 폴더 조회와 상주 연결 재사용
+
+`~/bridge-proof`에서 SSH 터미널을 열고 진단 기록을 켠다. Windows 프로세스 시작 이벤트 수집을 시작한 뒤 같은 격리 프로필로 Herdr를 다시 연다. 첫 폴더 목록과 하위 폴더를 확인하고, 외부 SSH에서 파일을 만들고 지워 트리가 갱신되는지 확인한다. 이어서 Ctrl+P 파일명 검색과 Ctrl+Shift+F 내용 검색으로 같은 합성 파일을 찾는다.
+
+명령줄과 부모 PID를 대조해 SwiftTree의 `hc server status --json`은 0회, 작업자의 `hc connect`는 1회인지 확인한다. 이후 폴더 조회·감시·검색 동안 작업자가 새 `hc.exe`, `herdr-core.exe`, `ssh.exe`를 시작하지 않아야 한다. 진단 JSONL의 `core_connect.pid`는 상주 연결 프로세스의 PID와 대조한다. 작업자가 직접 실행한 자식의 부모 PID가 작업자와 일치해야 한다. `.cmd` 래퍼를 쓰면 작업자의 자식인 `cmd.exe`가 진단 PID이고, 실제 `hc connect`는 그 아래에 있다.
+
+같은 격리 프로필의 `settings.json`에서 `core`에 인자를 전달하는 `.cmd` 래퍼의 절대 경로를 지정하고 다시 검사한다. 첫 조회·감시·두 검색을 확인한 뒤 작업자 아래의 `hc connect`만 종료한다. Herdr 창과 작업자 PID가 유지되고 새 상주 연결이 한 번 준비되어야 한다. 외부 SSH에서 만든 새 파일이 트리에 나타나고 파일명 및 내용 검색에서 반환되는지 확인한다. Windows 로컬 터미널로 바꾸고 Ctrl+Shift+F로 합성 파일의 본문을 찾는다.
+
 ### 상주 SSH 연결의 검색 취소 및 감시 경합
 
 격리 SSH 계정에 Git으로 초기화한 `~/bridge-proof`를 준비한다. `Alpha/BridgeWatchProof.txt`와 본문이 `LatestBridgeProof`인 `LatestProof.txt`를 둔다. 원격 터미널을 연 뒤 2378×1526 네이티브 캡처에서 오른쪽 Files 패널을 표시한다. 각 실행 전 `~/bridge-gates`의 표식과 `Alpha/PressureWatchProof.txt`를 초기화한다.
@@ -329,7 +337,7 @@ VS Code는 **Remote-SSH: Show Log**로 원격 연결 로그 채널을 연다. Sw
 
 3561×1825 격리 Windows Herdr 창에서 SSH 탐색 루트와 오른쪽 Files 패널을 표시한다. 새 프로필에서 일반 폴더 조회와 감시가 이뤄진 뒤 `swifttree-ssh-diagnostics.jsonl`이 아직 없는지 확인한다. `-SshDiagnostics -SshDiagnosticsAction enable`로 **SSH 진단**을 열고 기본 꺼짐 상태와 켜기 동작을 확인한다.
 
-같은 프로필로 Herdr를 다시 연다. 격리 Debian 게스트의 합성 폴더에서 `find` 열거와 감시 셸의 `stat` 호출에 각각 실패를 주입한다. 두 오류가 표시되면 주입을 끝내고 새 파일을 만들어 목록과 감시가 복구되는지 확인한다. 같은 JSONL에서 `pid_lookup`, `core_connect`, `folder_read`, `watch_sample`, `watch_state`가 시간순으로 기록되는지 확인한다. 합성 경로·머신 이름·파일 내용·오류 메시지에 넣은 표식이 로그에 남지 않아야 한다.
+같은 프로필로 Herdr를 다시 연다. 격리 Debian 게스트의 합성 폴더에서 `find` 열거와 감시 셸의 `stat` 호출에 각각 실패를 주입한다. 두 오류가 표시되면 주입을 끝내고 새 파일을 만들어 목록과 감시가 복구되는지 확인한다. 같은 JSONL에서 `directory_worker`, `core_connect`, `folder_read`, `watch_sample`, `watch_state`가 시간순으로 기록되는지 확인한다. 합성 경로·머신 이름·파일 내용·오류 메시지에 넣은 표식이 로그에 남지 않아야 한다.
 
 `-SshDiagnostics -SshDiagnosticsAction disable`로 다시 연 설정창의 켜짐 상태, 로그 복사, 기록 끄기를 확인한다. 이후 SSH에서 목록 조회와 감시가 실행돼도 로그 파일의 SHA-256이 유지되는지 확인한다.
 

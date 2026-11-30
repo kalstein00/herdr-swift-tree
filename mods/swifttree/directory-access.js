@@ -6,28 +6,6 @@ const endpointKey = "swifttree-directory-endpoint";
 const retryDelay = 1000;
 const commandTimeout = 30000;
 
-export async function resolveCorePid(attempt, client) {
-  const started = Date.now();
-  const record = (outcome, fields) => {
-    if (attempt) recordSshDiagnostic("pid_lookup", outcome, { client, attempt, elapsedMs: Date.now() - started, ...fields });
-  };
-  try {
-    const { code, stdout } = await exec("hc", ["server", "status", "--json"], { timeout: 1500 });
-    if (code === 0) {
-      const { pid } = JSON.parse(stdout);
-      if (Number.isInteger(pid) && pid > 0) {
-        record("ready", { pid });
-        return String(pid);
-      }
-      record("invalid-reply");
-    } else record("exit", { exitCode: code });
-  } catch {
-    // The app can open before Herdr Core is ready.
-    record("unavailable");
-  }
-  return "0";
-}
-
 function hasWarmup(node) {
   return node?.id === "swifttree-preview-warmup" || node?.children?.some(hasWarmup);
 }
@@ -62,15 +40,9 @@ export function createDirectoryAccess(cx, role) {
   let closed = false;
 
   async function launch(current, cx, publish) {
-    let corePid = await resolveCorePid(1, client);
-    if (corePid === "0" && current()) {
-      await new Promise(resolve => cx.timer.after(200, resolve));
-      if (current()) corePid = await resolveCorePid(2, client);
-    }
-    if (corePid === "0" || !current()) return null;
     const started = Date.now();
     try {
-      const socket = await connectWindowsService(["start-directory", corePid], current, cx, publish);
+      const socket = await connectWindowsService(["start-directory"], current, cx, publish);
       recordSshDiagnostic("directory_worker", socket ? "ready" : "cancelled", { client, elapsedMs: Date.now() - started });
       return socket;
     } catch (error) {

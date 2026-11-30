@@ -11,7 +11,7 @@ const stages = new Set([
 const outcomes = new Set([
   "enabled", "ready", "cancelled", "invalid-reply", "launch-failed", "endpoint-timeout",
   "attach-timeout", "bridge-unavailable", "busy", "write-failed", "disconnected", "timeout",
-  "process-start-failed", "hello-no-reply", "hello-timeout", "hello-rejected", "connection-closed",
+  "executable-unavailable", "process-start-failed", "hello-no-reply", "hello-timeout", "hello-rejected", "connection-closed",
   "ok", "exit", "rpc-error", "no-reply", "command-timeout", "truncated", "worker-error",
   "ssh-unreachable", "ssh-connecting", "ssh-disconnected",
   "invalid-listing", "invalid-sample", "unavailable", "recovered", "offline", "connected",

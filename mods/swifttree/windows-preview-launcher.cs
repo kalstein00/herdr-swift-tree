@@ -2,22 +2,11 @@ using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 
 internal static class SwiftTreePreviewLauncher
 {
-    [StructLayout(LayoutKind.Sequential)]
-    private struct ProcessInformation
-    {
-        public IntPtr ExitStatus, Peb, AffinityMask, BasePriority, ProcessId, ParentId;
-    }
-
-    [DllImport("ntdll.dll")]
-    private static extern int NtQueryInformationProcess(IntPtr process, int informationClass,
-        out ProcessInformation information, int informationLength, out int returnLength);
-
     public static int WarmUp(string home) { return Start(home, null); }
 
     public static int Connect(string endpoint)
@@ -46,13 +35,10 @@ internal static class SwiftTreePreviewLauncher
 
     private static int StartWithInstallationLease(string home, string endpoint)
     {
-        ProcessInformation info;
-        int length;
-        using (var caller = Process.GetCurrentProcess())
-            if (NtQueryInformationProcess(caller.Handle, 0, out info,
-                Marshal.SizeOf(typeof(ProcessInformation)), out length) != 0) return 1;
+        int ownerId = SwiftTreeWindowsCoreProcess.ParentId();
+        if (ownerId <= 0) return 1;
 
-        using (var owner = Process.GetProcessById(info.ParentId.ToInt32()))
+        using (var owner = Process.GetProcessById(ownerId))
         {
             if (!String.Equals(owner.ProcessName, "herdr-app", StringComparison.OrdinalIgnoreCase)) return 1;
             string identity = owner.Id.ToString(CultureInfo.InvariantCulture) + "-"

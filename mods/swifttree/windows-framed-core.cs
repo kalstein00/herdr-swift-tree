@@ -11,16 +11,15 @@ using System.Web.Script.Serialization;
 internal sealed class SwiftTreeWindowsFramedCore : IDisposable
 {
     private readonly object gate = new object();
-    private readonly string executable;
+    private readonly Func<string> findExecutable;
+    private string executable;
     private Connection connection;
     private bool disposed;
 
-    public SwiftTreeWindowsFramedCore(string processId)
+    public SwiftTreeWindowsFramedCore(Func<string> findExecutable)
     {
-        executable = SwiftTreeWindowsCoreBridge.ResolveExecutable(processId);
+        this.findExecutable = findExecutable;
     }
-
-    public bool Available { get { return executable != null; } }
 
     public async Task<ExecReply> Exec(
         string machine, string[] argv, int timeout, CancellationToken cancellation, Diagnostic diagnostic = null)
@@ -40,10 +39,23 @@ internal sealed class SwiftTreeWindowsFramedCore : IDisposable
         Connection active;
         lock (gate)
         {
-            if (!Available || disposed || cancellation.IsCancellationRequested) return null;
+            if (disposed || cancellation.IsCancellationRequested) return null;
             if (connection == null || connection.Closed)
             {
-                try { connection = new Connection(executable); }
+                try
+                {
+                    if (executable == null) executable = findExecutable();
+                    if (executable == null)
+                    {
+                        if (diagnostic != null)
+                        {
+                            diagnostic.connection = "executable-unavailable";
+                            diagnostic.connectionAt = UtcTimestamp();
+                        }
+                        return null;
+                    }
+                    connection = new Connection(executable);
+                }
                 catch
                 {
                     if (diagnostic != null)
@@ -148,16 +160,7 @@ internal sealed class SwiftTreeWindowsFramedCore : IDisposable
 
         public Connection(string executable)
         {
-            process = Process.Start(new ProcessStartInfo
-            {
-                FileName = executable,
-                Arguments = "connect",
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            });
+            process = SwiftTreeWindowsCoreProcess.StartConnect(executable);
             pid = process.Id;
             process.ErrorDataReceived += (sender, data) => { };
             process.BeginErrorReadLine();

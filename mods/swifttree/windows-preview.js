@@ -1,6 +1,5 @@
 import { connectWindowsService, readWindowsMessages } from "./windows-watch-connection.js";
 import { appHome, exec } from "herdr";
-import { resolveCorePid } from "./directory-access.js";
 import { windowsHelperPath } from "./windows-directory.js";
 
 export async function warmWindowsPreview(cx) {
@@ -72,17 +71,15 @@ export function createWindowsPreview(cx) {
 
   start();
   return {
-    async read(path, machine) {
-      const corePid = machine ? await resolveCorePid() : null;
-      const result = await request({ action: "read", path, machine, corePid });
-      return result && { ...result, corePid };
+    read(path, machine) {
+      return request({ action: "read", path, machine });
     },
     readMatch(file, current) {
       return request({ ...file, action: "read-match" }, current);
     },
     open(file, current) {
       return request({ action: "open", name: file.name, path: file.path, version: file.version,
-        prefixHash: file.prefixHash, machine: file.machine, corePid: file.corePid }, current);
+        prefixHash: file.prefixHash, machine: file.machine }, current);
     },
     hide() {
       if (startup) void send({ action: "hide" });

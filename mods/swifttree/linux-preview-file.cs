@@ -9,7 +9,7 @@ internal sealed class SwiftTreeLinuxPreviewFile : ISwiftTreePreviewFile
     public const int RangeBytes = 1024 * 1024;
     private const int RangeTimeout = 8;
     private const int ChecksumRequest = -1;
-    private const string ReadScript = @"
+    private static readonly string ReadScript = @"
 export LC_ALL=C TZ=UTC
 file_version() { stat -L -c '%d|%i|%s|%y|%z' -- ""$1""; }
 [ -f ""$1"" ] || exit 44
@@ -35,7 +35,7 @@ if [ -n ""$5"" ]; then
     else kill -USR2 ""$5"" || exit 47
     fi
 fi
-";
+".Replace("\r\n", "\n");
 
     private readonly SwiftTreeWindowsCoreBridge core;
     private readonly string machine;

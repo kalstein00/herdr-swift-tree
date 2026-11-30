@@ -119,8 +119,9 @@ internal static class SwiftTreeWindowsDirectory
                     return LaunchWorker("watch-worker", args[1], args[args.Length - 1],
                                         args.Length == 4 ? args[2] : null);
                 case "start-directory":
-                    if (args.Length != 3) return 2;
-                    return LaunchWorker("directory-worker", args[1], args[2]);
+                    if (args.Length != 2) return 2;
+                    int ownerId = SwiftTreeWindowsCoreProcess.ParentId();
+                    return ownerId > 0 ? LaunchWorker("directory-worker", ownerId.ToString(CultureInfo.InvariantCulture), args[1]) : 1;
                 case "start-preview":
                     if (args.Length != 2) return 2;
                     return SwiftTreePreviewLauncher.Connect(args[1]);

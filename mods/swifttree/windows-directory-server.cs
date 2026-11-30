@@ -9,14 +9,14 @@ using System.Threading.Tasks;
 
 internal static class SwiftTreeWindowsDirectoryServer
 {
-    public static int Run(string corePid, string endpoint)
+    public static int Run(string owner, string endpoint)
     {
-        using (var core = new SwiftTreeWindowsFramedCore(corePid))
-        {
-            if (corePid != "0" && !core.Available) return 1;
+        int ownerId;
+        if (!Int32.TryParse(owner, out ownerId) || ownerId <= 0) return 2;
+        string home = Directory.GetParent(Path.GetDirectoryName(endpoint)).FullName;
+        using (var core = new SwiftTreeWindowsFramedCore(() => SwiftTreeWindowsCoreProcess.FindExecutable(ownerId, home)))
             return SwiftTreeWindowsLocalService.Run(endpoint, null,
-                (client, stream) => Serve(client, stream, core), shared: core.Available);
-        }
+                (client, stream) => Serve(client, stream, core), shared: true);
     }
 
     private static void Serve(TcpClient client, NetworkStream stream, SwiftTreeWindowsFramedCore core)

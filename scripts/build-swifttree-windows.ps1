@@ -3,7 +3,7 @@ param([Parameter(Mandatory)][string]$OutputPath)
 $ErrorActionPreference = 'Stop'
 $source = Join-Path (Split-Path -Parent $PSScriptRoot) 'mods/swifttree'
 $sources = @('windows-directory.cs', 'windows-watcher.cs', 'windows-local-service.cs',
-    'windows-core-bridge.cs', 'windows-framed-core.cs', 'windows-directory-server.cs', 'windows-preview-launcher.cs',
+    'windows-core-process.cs', 'windows-core-bridge.cs', 'windows-framed-core.cs', 'windows-directory-server.cs', 'windows-preview-launcher.cs',
     'windows-preview-endpoint.cs') | ForEach-Object {
     Join-Path $source $_
 }
@@ -16,7 +16,9 @@ if (-not [IO.File]::Exists($compiler)) {
     throw 'SwiftTree requires the Windows .NET Framework C# compiler.'
 }
 
-& $compiler /nologo /optimize+ /target:exe "/reference:$(Join-Path $framework 'System.Web.Extensions.dll')" "/out:$OutputPath" @sources
+$windowsReferences = @('System.Management.dll', 'System.Web.Extensions.dll') |
+    ForEach-Object { "/reference:$(Join-Path $framework $_)" }
+& $compiler /nologo /optimize+ /target:exe @windowsReferences "/out:$OutputPath" @sources
 if ($LASTEXITCODE -ne 0) {
     throw "SwiftTree Windows directory reader compilation failed with exit code $LASTEXITCODE."
 }
@@ -33,10 +35,10 @@ $architecture = switch ($processor) {
     default { throw 'Unknown Windows processor architecture for the WebView2 loader.' }
 }
 $previewSources = @('windows-preview-host.cs', 'windows-preview-file.cs', 'linux-preview-file.cs', 'preview-text.cs',
-    'linux-preview-connection.cs', 'windows-preview-endpoint.cs', 'windows-local-service.cs', 'windows-core-bridge.cs') |
+    'linux-preview-connection.cs', 'windows-preview-endpoint.cs', 'windows-local-service.cs', 'windows-core-process.cs', 'windows-core-bridge.cs') |
     ForEach-Object { Join-Path $source $_ }
-$previewReferences = @('System.Drawing.dll', 'System.Web.Extensions.dll', 'System.Windows.Forms.dll') |
-    ForEach-Object { "/reference:$(Join-Path $framework $_)" }
+$previewReferences = $windowsReferences + (@('System.Drawing.dll', 'System.Windows.Forms.dll') |
+    ForEach-Object { "/reference:$(Join-Path $framework $_)" })
 foreach ($name in @('Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll')) {
     $assembly = Join-Path $sdk $name
     $previewReferences += "/reference:$assembly"

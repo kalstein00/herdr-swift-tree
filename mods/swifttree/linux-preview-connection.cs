@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 // the final range is verified, so reconnect cannot silently resume a document.
 internal sealed class SwiftTreeLinuxPreviewConnection : IDisposable
 {
-    private const string WatchScript = @"
+    private static readonly string WatchScript = @"
 idle=0
 done=0
 trap 'exit 1' HUP INT TERM
@@ -19,7 +19,7 @@ while [ ""$done"" -eq 0 ] && [ ""$idle"" -lt 75 ]; do
     idle=$((idle + 1))
 done
 [ ""$done"" -eq 1 ]
-";
+".Replace("\r\n", "\n");
 
     // Descriptor 9 is published after the signal handlers are installed and
     // disappears with the process, including after a forced Core shutdown.
@@ -32,7 +32,7 @@ watch_pid() {
     done
 }
 ";
-    private const string ReadyScript = LocateScript + @"
+    private static readonly string ReadyScript = (LocateScript + @"
 attempt=0
 while [ ""$attempt"" -lt 35 ]; do
     pid=$(watch_pid ""$1"")
@@ -40,11 +40,11 @@ while [ ""$attempt"" -lt 35 ]; do
     sleep 0.1
     attempt=$((attempt + 1))
 done
-exit 1";
-    private const string ReleaseScript = LocateScript + @"
+exit 1").Replace("\r\n", "\n");
+    private static readonly string ReleaseScript = (LocateScript + @"
 pid=$(watch_pid ""$1"")
 [ -n ""$pid"" ] && kill -TERM ""$pid""
-";
+").Replace("\r\n", "\n");
 
     private readonly SwiftTreeWindowsCoreBridge core;
     private readonly string machine;

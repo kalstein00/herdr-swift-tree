@@ -47,9 +47,19 @@ test("reads literal NTFS paths and follows the default numeric Explorer collatio
   assert.deepEqual(empty.entries, []);
   assert.deepEqual(await readWindowsDirectory(exec, root, join(folder, "missing")), { status: "missing" });
 
-  const endpoint = join(root, "directory-endpoint.json");
+  const scratch = join(root, "directory");
+  await mkdir(scratch);
+  const endpoint = join(scratch, "endpoint.json");
   const executable = join(root, "mods", "swifttree", "swifttree-windows.exe");
+  const wrapper = join(root, "Core wrapper.cmd");
+  await writeFile(wrapper, [
+    "@echo off",
+    'set "SWIFTTREE_TEST_CORE_SESSION=from-wrapper"',
+    `"${process.execPath}" %*`,
+    "",
+  ].join("\r\n"));
   await writeFile(join(root, "connect"), `
+    if (process.env.SWIFTTREE_TEST_CORE_SESSION !== "from-wrapper") process.exit(2);
     const { writeFileSync } = require("node:fs");
     let input = Buffer.alloc(0);
     let framed = false;
@@ -73,9 +83,11 @@ test("reads literal NTFS paths and follows the default numeric Explorer collatio
       }
     });
   `);
+  await writeFile(join(root, "settings.json"), JSON.stringify({ core: wrapper }));
   const encoded = [process.pid, endpoint].map(value => Buffer.from(String(value)).toString("base64"));
   const server = spawn(executable, ["directory-worker", ...encoded], { cwd: root, windowsHide: true, stdio: "ignore" });
   const exit = once(server, "exit");
+  let appCore;
   let blocked = [];
   try {
     let ready;
@@ -104,6 +116,21 @@ test("reads literal NTFS paths and follows the default numeric Explorer collatio
       assert.deepEqual(responses.get(1), listing);
       assert.deepEqual(responses.get(2), { status: "missing" });
 
+      const unavailable = createInterface({ input: socket, crlfDelay: Infinity });
+      socket.write(JSON.stringify({ id: 5, kind: "machines", diagnose: true }) + "\n");
+      for await (const line of unavailable) {
+        if (!line) continue;
+        const reply = JSON.parse(line);
+        assert.equal(reply.id, 5);
+        assert.equal(reply.diagnostic.connection, "executable-unavailable");
+        break;
+      }
+
+      // Herdr starts a configured .cmd via cmd.exe, including any session settings applied by the wrapper.
+      appCore = spawn(process.env.ComSpec, ["/e:ON", "/v:OFF", "/d", "/c", `""${wrapper}" connect"`], {
+        cwd: root, windowsHide: true, windowsVerbatimArguments: true, stdio: ["pipe", "ignore", "ignore"],
+      });
+      await once(appCore, "spawn");
       socket.write([3, 4].map(id => JSON.stringify({
         id, machine: "stalled-test-core", folder: "/synthetic", script: "exit 1",
       }) + "\n").join(""));
@@ -112,7 +139,7 @@ test("reads literal NTFS paths and follows the default numeric Explorer collatio
           .filter(Boolean);
         if (blocked.length < 2) await setTimeout(25);
       }
-      assert.equal(blocked.length, 2, "both bridge reads must be waiting when the client closes");
+      assert.equal(blocked.length, 2, "both bridge reads must reach the Core session selected by the wrapper");
     } finally {
       socket.destroy();
     }
@@ -122,6 +149,11 @@ test("reads literal NTFS paths and follows the default numeric Explorer collatio
   } finally {
     if (server.exitCode == null && server.signalCode == null) server.kill();
     await exit;
+    if (appCore && appCore.exitCode === null && appCore.signalCode === null) {
+      const appCoreExit = once(appCore, "exit");
+      appCore.stdin.end();
+      await appCoreExit;
+    }
   }
 
   const sdk = join(root, "external-sdk");
