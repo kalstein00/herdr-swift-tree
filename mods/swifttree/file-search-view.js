@@ -2,7 +2,7 @@ import { div } from "gpui-kit";
 import { h_flex, Input, InputState, v_flex } from "gpui-base";
 import { appHome, closeOverlay, exec, layout, run, setShared, shared, theme } from "herdr";
 import { createDirectoryAccess } from "./directory-access.js";
-import { collectLinuxFiles, collectWindowsFiles, matchingFiles, windowsGitSearchScope } from "./file-search.js";
+import { collectLinuxFiles, collectWindowsFiles, matchFilenameBatches, windowsGitSearchScope } from "./file-search.js";
 import { readWindowsDirectory, windowsHelperPath } from "./windows-directory.js";
 
 export const searchSelectionKey = "swifttree-file-search-selection";
@@ -50,24 +50,70 @@ export class FileSearchView {
     this.focus = cx.focus_handle();
     this.files = [];
     this.rows = [];
+    this.resultGeneration = 0;
     this.cursor = 0;
     this.top = 0;
     this.input.on("change", (_event, cx) => {
       this.cursor = 0;
       this.top = 0;
       this.selectedPath = null;
-      this.refresh();
+      this.resetResults();
+      this.refresh(cx);
       cx.notify();
     });
     this.input.on("submit", () => {
       const selection = this.renderedSelection;
-      if (selection?.query === this.input.value()) this.open(selection.file, selection.root);
+      if (selection?.generation === this.resultGeneration && selection.query === this.input.value()) {
+        this.open(selection.file, selection.root);
+      }
     });
     this.input.focus();
   }
 
-  refresh() {
-    this.rows = matchingFiles(this.files, this.input.value());
+  refresh(cx) {
+    const query = this.input.value();
+    if (this.matchJob) {
+      // Partial pages only add files. Finish ranking the current snapshot so
+      // results can appear during enumeration, then catch up to the latest page.
+      this.matchPending = true;
+      return;
+    }
+    const job = matchFilenameBatches(this.files, query);
+    this.matchJob = job;
+    const advance = (cx, notify) => {
+      if (this.matchJob !== job) return;
+      this.matchTimer = null;
+      const step = job.next();
+      if (!step.done) {
+        this.matchTimer = cx.timer.after(1, cx => advance(cx, true));
+        return;
+      }
+      this.matchJob = null;
+      this.setRows(step.value);
+      if (notify) cx.notify();
+      if (this.matchPending) {
+        this.matchPending = false;
+        this.refresh(cx);
+      }
+    };
+    advance(cx, false);
+  }
+
+  cancelMatching() {
+    this.matchTimer?.cancel();
+    this.matchTimer = null;
+    this.matchJob = null;
+    this.matchPending = false;
+  }
+
+  resetResults() {
+    this.cancelMatching();
+    this.resultGeneration++;
+    this.rows = [];
+  }
+
+  setRows(rows) {
+    this.rows = rows;
     if (this.selectedPath) {
       const selected = this.rows.findIndex(({ file }) => file.path === this.selectedPath);
       if (selected >= 0) this.cursor = selected;
@@ -79,6 +125,7 @@ export class FileSearchView {
   close() {
     this.closed = true;
     this.root = null;
+    this.cancelMatching();
     this.access?.close();
   }
 
@@ -90,13 +137,14 @@ export class FileSearchView {
     if (this.closed) return;
     const root = this.resolveRoot();
     if (this.root?.key === root?.key) return;
+    this.resetResults();
     this.access?.close();
     this.root = root;
     const cached = root?.machine && lastLinuxFileList?.key === root.key ? lastLinuxFileList.files : null;
     this.files = cached ?? [];
     this.selectedPath = null;
     this.failed = false;
-    this.refresh();
+    this.refresh(cx);
     this.loading = Boolean(root);
     if (!this.loading) return;
     const current = () => this.root === root && this.resolveRoot()?.key === root.key;
@@ -110,7 +158,7 @@ export class FileSearchView {
         this.access = access;
         const showFiles = files => {
           this.files = files;
-          this.refresh();
+          this.refresh(cx);
           cx.notify();
         };
         if (root.machine) {
@@ -122,6 +170,8 @@ export class FileSearchView {
           });
           if (!current()) return;
           lastLinuxFileList = { key: root.key, files };
+          // A complete SSH list can remove entries from the retained cache.
+          if (cached?.length) this.resetResults();
           showFiles(files);
           outcome = "ok";
         } else {
@@ -183,23 +233,26 @@ export class FileSearchView {
         .rounded(5).text_color(colors.foreground));
     if (!this.input.value().trim()) return panel;
     if (!this.rows.length) {
-      const message = this.loading ? "파일 검색 중…" :
+      const message = this.loading || this.matchJob ? "파일 검색 중…" :
         this.failed ? "파일 목록을 읽을 수 없습니다" : "일치하는 파일이 없습니다";
       return panel.child(div().px(9).py(5).text_color(colors.muted).child(message));
     }
     const root = this.root;
+    const generation = this.resultGeneration;
     panel.children(this.rows.slice(this.top, this.top + visibleRows).map(({ file, hits }, index) =>
       h_flex().id("search-row-" + (this.top + index)).w_full().h(29).px(9).items_center().gap(9)
         .rounded(5).cursor_pointer().hover(row => row.bg(colors.hover))
         .when(this.top + index === this.cursor, row => row.bg(colors.selected))
-        .on_click(() => this.open(file, root))
+        .on_click(() => {
+          if (this.resultGeneration === generation) this.open(file, root);
+        })
         .child(h_flex().max_w(330).overflow_hidden().flex_none().text_color(colors.foreground)
           .children([...file.name].map((letter, index) => div()
             .when(hits.includes(index), text => text.font_semibold().text_color(colors.accent))
             .child(letter === " " ? "\u00a0" : letter))))
         .child(div().min_w(0).truncate().text_color(colors.muted).child(file.folder || "."))));
     const selected = this.rows[this.cursor].file;
-    this.renderedSelection = { file: selected, root, query: this.input.value() };
+    this.renderedSelection = { file: selected, root, generation, query: this.input.value() };
     if (selected.name.length > 38 || selected.folder.length > 45) {
       const fullName = selected.folder ? selected.folder + "/" + selected.name : selected.name;
       panel.child(div().px(9).text_color(colors.muted).child(fullName));

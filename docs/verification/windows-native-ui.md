@@ -306,6 +306,10 @@ Git 검증은 -GitScope를 사용한다. 합성 Git 저장소의 sub/nested에 P
 
 ## SSH Linux 파일 이름 검색 검증
 
+`Controller.ts`, `ControllerService.ts`, `Team-Controller.ts`, `icon.ts`가 있는 합성 루트에서 `con`을 입력한다. 시작 부분이 맞는 파일 두 개가 먼저 나타나고, 이어서 단어의 시작이 맞는 `Team-Controller.ts`와 `icon.ts`가 표시돼야 한다. `server/con`으로 상대 경로를 검색하고 동명 파일 중 서버 파일의 미리보기가 열리는지 확인한다. `abcdefg`가 `xabcdefg.ts`를 `X-a-bcdefg.ts`보다 먼저 표시하고, `bui`가 `xBuild-é.txt`를 `xbuild.txt`보다 먼저 표시하는지 확인한다. VS Code의 파일명 일치 우선순위와 단어 경계 보너스를 기준으로 적용한다. SwiftTree는 현재 탐색 루트의 파일명과 상대 경로로 정렬하고, 동일한 일치 유형 안에서 단어 경계 점수를 적용한다. [VS Code 일치 점수](https://github.com/microsoft/vscode/blob/main/src/vs/base/common/fuzzyScorer.ts#L157-L215) · [파일명 우선순위](https://github.com/microsoft/vscode/blob/main/src/vs/base/common/fuzzyScorer.ts#L467-L512)
+
+대량의 합성 파일에서 SSH 목록을 받은 뒤 넓은 검색어를 입력한다. 검색 계산 중 더 구체적인 검색어로 바꿔 가장 최근 입력의 결과가 표시되는지 확인한다. 같은 자료에서 입력 처리 시간과 입력 완료부터 마지막 결과를 렌더링할 때까지의 시간을 구분해 기록한다.
+
 VS Code Remote SSH는 원격 검색 엔진에서 `rg --files`를 실행하고 새 검색 캐시가 준비될 때까지 이전 캐시를 사용한다. SwiftTree도 서버에서 `rg --files`로 열거하고 같은 SSH 탐색 루트의 마지막 목록으로 먼저 검색한다. Herdr 상주 연결의 응답 크기 한도에 맞춰 NUL로 구분한 경로를 페이지로 전송한다. 기본 결과를 먼저 표시한 뒤, 같은 상주 연결에서 디렉터리 링크를 따라가지 않고 일반 파일 링크와 Git이 추적 중인 무시 항목을 확인한다. 서버의 ripgrep이 필요한 옵션을 지원하지 않으면 기존 GNU `find` 열거로 전환한다. [VS Code 원격 검색](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/api/node/extHostSearch.ts#L86-L103) · [VS Code 파일 열거와 링크 설정](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/services/search/node/ripgrepFileSearch.ts#L27-L78) · [VS Code 캐시 교체](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/contrib/search/common/cacheState.ts#L16-L81)
 
 SSH Git 루트에 `ATarget/BatchNeedleProof.txt`와 `ZScope0001`부터 `ZScope0600`까지 하위 폴더를 둔다. `Ctrl+P`에 `batchneedleproof`를 입력해 첫 결과를 확인한다. 검색을 닫고 파일 이름을 바꾼 뒤, 다음 열거의 `split` 응답을 보류하고 같은 검색을 연다. 보류 중에는 이전 파일명이 표시되고, 보류를 풀면 새 파일명만 표시되어야 한다. 다른 탐색 루트로 바꿔 이전 결과가 섞이지 않는지 확인한다. 실행한 `rg --files` 횟수, `folder_read` 이벤트와 Windows 작업자의 Core 자식 프로세스 시작 이벤트를 함께 기록한다.

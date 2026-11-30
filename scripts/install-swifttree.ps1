@@ -85,7 +85,7 @@ try {
     [IO.Directory]::CreateDirectory($stagedMod) | Out-Null
     foreach ($name in @('main.js', 'mod.json', 'windows-directory.js', 'linux-directory.js',
             'windows-watch.js', 'windows-watch-connection.js', 'linux-watch.js', 'tree-folders.js', 'tree-rows.js',
-            'directory-access.js', 'windows-preview.js', 'file-search.js', 'file-search-view.js',
+            'directory-access.js', 'windows-preview.js', 'file-search.js', 'filename-matcher.js', 'file-search-view.js',
             'content-search.js', 'content-search-view.js', 'ssh-diagnostics.js', 'ssh-diagnostics-view.js')) {
         Copy-Item -LiteralPath (Join-Path $source $name) -Destination $stagedMod
     }
