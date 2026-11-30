@@ -71,8 +71,15 @@ if u.GetForegroundWindow() != window:
 started = c.c_longlong()
 c.windll.kernel32.QueryPerformanceCounter(c.byref(started))
 for chord in sys.argv[3:]:
-    if chord.startswith("click="):
-        point = wintypes.POINT(*map(int, chord[6:].split(",")))
+    if chord.startswith(("click=", "click-right=")):
+        action, coordinates = chord.split("=")
+        x, y = map(int, coordinates.split(","))
+        if action == "click-right":
+            rect = wintypes.RECT()
+            u.GetClientRect(window, c.byref(rect))
+            scale = u.GetDpiForWindow(window) / 96
+            x, y = rect.right - round(x * scale), round(y * scale)
+        point = wintypes.POINT(x, y)
         u.ClientToScreen(window, c.byref(point))
         u.SetCursorPos(point.x, point.y)
         u.mouse_event(2, 0, 0, 0, 0)
@@ -127,21 +134,29 @@ $activeSpace = $listing.spaces | Where-Object active
 $activeTab = $activeSpace.tabs | Where-Object active
 
 if ($SshDiagnostics) {
-    Assert-HerdrText 'ssh-diagnostics-entry' @(2985, 73, 550, 65) @('SSH 진단') -Scale 2
-    $dialog = @(1395, 635, 770, 535)
-    Send-HerdrKeys @('click=3350,108')
-    Assert-HerdrText 'ssh-diagnostics-dialog' $dialog @('SSH 진단 설정', 'swifttree-ssh-diagnostics.jsonl')
+    Add-Type -AssemblyName System.Drawing
+    $frame = [Drawing.Image]::FromFile((Save-HerdrShot 'ssh-diagnostics-geometry'))
+    try {
+        $width = $frame.Width
+        $height = $frame.Height
+    } finally { $frame.Dispose() }
+    $header = @(($width - 570), 53, 570, 84)
+    $dialog = @([int]($width * 0.22), [int]($height * 0.24), [int]($width * 0.56), [int]($height * 0.56))
+    Assert-HerdrText 'ssh-diagnostics-entry' $header @('SwiftTree') -Excluded @('SSH Diagnostics') -Scale 2
+    $diagnosticsButton = 'click-right=28,72'
+    Send-HerdrKeys @($diagnosticsButton)
+    Assert-HerdrText 'ssh-diagnostics-dialog' $dialog @('SSH Diagnostics', 'swifttree-ssh-diagnostics.jsonl') -Scale 2
     if ($SshDiagnosticsAction -eq 'enable') {
-        Assert-HerdrText 'ssh-diagnostics-off' $dialog @('꺼짐')
+        Assert-HerdrText 'ssh-diagnostics-off' $dialog @('Recording off')
         Send-HerdrKeys @('click=2044,903')
-        Assert-HerdrText 'ssh-diagnostics-enabled' $dialog @('켜짐')
+        Assert-HerdrText 'ssh-diagnostics-enabled' $dialog @('Recording on')
     }
     if ($SshDiagnosticsAction -eq 'disable') {
-        Assert-HerdrText 'ssh-diagnostics-restored' $dialog @('켜짐')
+        Assert-HerdrText 'ssh-diagnostics-restored' $dialog @('Recording on')
         $previousClipboard = Get-Clipboard -Raw
         try {
             Send-HerdrKeys @('click=2044,1060')
-            Assert-HerdrText 'ssh-diagnostics-copied' $dialog @('로그를 복사')
+            Assert-HerdrText 'ssh-diagnostics-copied' $dialog @('Log copied')
             $copied = Get-Clipboard -Raw
             $records = @($copied.Trim() -split '\r?\n' | ConvertFrom-Json)
             if (!($records | Where-Object { $_.stage -eq 'core_connect' -and $_.outcome -eq 'ready' })) {
@@ -151,9 +166,9 @@ if ($SshDiagnostics) {
             if ($null -ne $previousClipboard) { Set-Clipboard -Value $previousClipboard }
         }
         Send-HerdrKeys @('1b')
-        Send-HerdrKeys @('click=3350,108')
+        Send-HerdrKeys @($diagnosticsButton)
         Send-HerdrKeys @('click=2044,903')
-        Assert-HerdrText 'ssh-diagnostics-disabled' $dialog @('꺼짐')
+        Assert-HerdrText 'ssh-diagnostics-disabled' $dialog @('Recording off')
     }
     Send-HerdrKeys @('1b')
     return
@@ -233,11 +248,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not hide the Files panel.' }
 $bracketQuery = @('11+10+46', '11+41', '43','4f','4e','54','45','4e','54','db','50','52','4f','4f','46','dd')
 if ($ContentLargeOutput) {
     Send-HerdrKeys @('11+10+46', '11+41', '42','55','4c','4b','50','52','4f','4f','46','0d')
-    Assert-HerdrText 'content-large-output' @(1130, 52, 460, 580) @('일부 결과', 'Bulk-') @('검색 실패') -Scale 2
+    Assert-HerdrText 'content-large-output' @(1130, 52, 460, 580) @('partial results', 'Bulk-') @('search failed') -Scale 2
     Send-HerdrKeys @('11+41', '4d','41','4e','59','50','52','4f','4f','46','0d')
-    Assert-HerdrText 'content-many-records' @(1130, 52, 460, 580) @('일부 결과', 'Many-') @('검색 실패') -Scale 2
+    Assert-HerdrText 'content-many-records' @(1130, 52, 460, 580) @('partial results', 'Many-') @('search failed') -Scale 2
     Send-HerdrKeys @('11+41','53','4f','4c','4f','50','52','4f','4f','46','0d')
-    Assert-HerdrText 'content-single-large-file' @(1130, 52, 460, 580) @('일부 결과', 'Solo.txt', '1') @('검색 실패') -Scale 2
+    Assert-HerdrText 'content-single-large-file' @(1130, 52, 460, 580) @('partial results', 'Solo.txt', '1') @('search failed') -Scale 2
     return
 }
 if ($ContentSearch) {
@@ -338,11 +353,11 @@ if ($ContentSshLargeOutput) {
     $panel = @(1130, 52, 460, 580)
     $machine = $terminalAddress.Split('/')[0]
     Send-HerdrKeys @('11+10+46','11+41','53','53','48','42','55','4c','4b','50','52','4f','4f','46','0d')
-    Assert-HerdrText 'content-ssh-large-output' $panel @($machine, '일부 결과', 'Bulk-') @('검색 실패') -Scale 2
+    Assert-HerdrText 'content-ssh-large-output' $panel @($machine, 'partial results', 'Bulk-') @('search failed') -Scale 2
     Send-HerdrKeys @('11+41','53','4f','4c','4f','50','52','4f','4f','46','0d')
-    Assert-HerdrText 'content-ssh-single-large-file' $panel @($machine, '일부 결과', 'Solo.txt', '1') @('검색 실패') -Scale 2
+    Assert-HerdrText 'content-ssh-single-large-file' $panel @($machine, 'partial results', 'Solo.txt', '1') @('search failed') -Scale 2
     Send-HerdrKeys @('11+41','5a','5a','5a','0d')
-    Assert-HerdrText 'content-ssh-large-output-empty' $panel @('일치하는 결과가 없습니다') @('검색 실패', '일부 결과') -Scale 2
+    Assert-HerdrText 'content-ssh-large-output-empty' $panel @('No matches found') @('search failed', 'partial results') -Scale 2
     return
 }
 if ($ContentSsh) {
@@ -420,7 +435,7 @@ if ($ContentSshDelay) {
         $clock = [Diagnostics.Stopwatch]::StartNew()
         while (!(Test-Path -LiteralPath $held) -and $clock.Elapsed.TotalSeconds -lt 5) { Start-Sleep -Milliseconds 100 }
         if (!(Test-Path -LiteralPath $held)) { throw 'SSH relay did not report a held response.' }
-        Assert-HerdrText 'content-ssh-relay-pending' $panel @('delayproof','검색 중') @('OldDelay.txt')
+        Assert-HerdrText 'content-ssh-relay-pending' $panel @('delayproof','Searching file contents') @('OldDelay.txt')
         & $app do pane.focus --terminal $OtherContentSpaceTerminal | Out-Null
         if ($LASTEXITCODE) { throw 'Could not focus local fixture.' }
         Send-HerdrKeys $delayQuery
@@ -458,7 +473,7 @@ if ($ContentSshSuperseded) {
             Start-Sleep -Milliseconds 100
         } while ($clock.Elapsed.TotalSeconds -lt 5)
         if ($LASTEXITCODE) { throw 'Older remote search did not reach the fixture delay.' }
-        Assert-HerdrText 'content-ssh-superseded-pending' $panel @('delayproof','검색 중') @('OldDelay.txt')
+        Assert-HerdrText 'content-ssh-superseded-pending' $panel @('delayproof','Searching file contents') @('OldDelay.txt')
         Send-HerdrKeys @('11+41','53','43','4f','50','45','50','52','4f','4f','46','0d')
         Assert-HerdrText 'content-ssh-superseded-new' $panel @('Same.txt') @('OldDelay.txt')
     } finally {
@@ -533,7 +548,7 @@ if ($Measure) {
         $first = Send-HerdrKeys (@('11+50') + (Convert-Keys 'measureneedlea')) -Timestamp
         $firstFrame = Assert-HerdrText "measure-first-$index" $crop @('measureneedlea', 'MeasureNeedleA.txt') -Timestamp
         Send-HerdrKeys (@('11+41') + (Convert-Keys 'zznoentry'))
-        Assert-HerdrText "measure-ready-$index" $crop @('zznoentry', '파일이 없습니다')
+        Assert-HerdrText "measure-ready-$index" $crop @('zznoentry', 'No matching files')
         $warm = Send-HerdrKeys (@('11+41') + (Convert-Keys 'refreshproof')) -Timestamp
         $warmFrame = Assert-HerdrText "measure-warm-$index" $crop @('refreshproof', 'RefreshProof.txt') @('MeasureNeedleA.txt') -Timestamp
         Send-HerdrKeys @('1b')
@@ -591,7 +606,7 @@ if ($SwitchToSpace) {
         $scopeKeys = @('53', '43', '4f', '50', '45')
         Send-HerdrKeys $scopeKeys
         Wait-RemoteLookupMarker 'held'
-        Assert-HerdrText 'search-delayed-pending' @(410, 80, 780, 150) @('scope', '파일 검색 중')
+        Assert-HerdrText 'search-delayed-pending' @(410, 80, 780, 150) @('scope', 'Searching filenames')
         $switched = & $app do space.select --id $SwitchToSpace | Out-String | ConvertFrom-Json
         if (!$switched.ok) { throw 'Could not switch from remote to local search fixture.' }
         $current = Get-HerdrStatus
@@ -632,7 +647,7 @@ if ($QuotedMatch) {
 
 if ($GitMetadataRoot) {
     Send-HerdrKeys @('53', '43', '4f', '50', '45', '47', '49', '54')
-    Assert-HerdrText 'search-metadata-root' @(410, 80, 780, 150) @('scopegit', '파일이 없습니다')
+    Assert-HerdrText 'search-metadata-root' @(410, 80, 780, 150) @('scopegit', 'No matching files')
     Send-HerdrKeys @('1b')
     return
 }
@@ -655,7 +670,7 @@ if ($GitScope) {
 }
 
 Send-HerdrKeys @('5a', '5a', '5a')
-Assert-HerdrText 'search-unmatched' @(410, 80, 780, 150) @('zzz', '파일이 없습니다') @('Alpha', 'Bravo')
+Assert-HerdrText 'search-unmatched' @(410, 80, 780, 150) @('zzz', 'No matching files') @('Alpha', 'Bravo')
 Send-HerdrKeys @('11+41', '54', '52', '4f', '57', '53')
 Assert-HerdrText 'search-results' @(410, 80, 780, 155) @('trows', 'Alpha', 'Bravo')
 Send-HerdrKeys @('28', '0d')
@@ -684,7 +699,7 @@ if ($Remote) {
     foreach ($name in 'ScopeGit', 'ScopeLink', 'ScopeIgnored') {
         $keys = $name.ToUpperInvariant().ToCharArray() | ForEach-Object { '{0:x2}' -f [int]$_ }
         Send-HerdrKeys (@('11+41') + $keys)
-        Assert-HerdrText "search-$name" @(410, 80, 780, 150) @($name, '파일이 없습니다')
+        Assert-HerdrText "search-$name" @(410, 80, 780, 150) @($name, 'No matching files')
     }
     Send-HerdrKeys @('1b')
 }
@@ -692,9 +707,9 @@ if ($AlternateRoot) {
     Send-HerdrKeys @('11+50', '53', '43', '4f', '50', '45')
     Assert-HerdrText 'search-scope' @(410, 80, 780, 240) @('ScopeBuild.txt') @('ScopeGit.txt', 'ScopeLink.txt')
     Send-HerdrKeys @('47', '49', '54')
-    Assert-HerdrText 'search-git-metadata' @(410, 80, 780, 150) @('scopegit', '파일이 없습니다')
+    Assert-HerdrText 'search-git-metadata' @(410, 80, 780, 150) @('scopegit', 'No matching files')
     Send-HerdrKeys @('11+41', '53', '43', '4f', '50', '45', '4c', '49', '4e', '4b')
-    Assert-HerdrText 'search-junction' @(410, 80, 780, 150) @('scopelink', '파일이 없습니다')
+    Assert-HerdrText 'search-junction' @(410, 80, 780, 150) @('scopelink', 'No matching files')
     Send-HerdrKeys @('1b', '11+43')
     $quotedRoot = (Resolve-Path -LiteralPath $AlternateRoot).Path.Replace("'", "''")
     hc send --force $terminalAddress "cd -LiteralPath '$quotedRoot'" | Out-Null

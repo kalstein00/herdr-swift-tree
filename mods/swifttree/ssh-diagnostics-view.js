@@ -22,35 +22,35 @@ export class SshDiagnosticsView {
     return v_flex().id("ssh-diagnostics-settings").w_full().p(18).gap(13).rounded(9)
       .border_1().border_color(colors.border).bg(colors.popover)
       .child(h_flex().justify_between().items_center().gap(12)
-        .child(div().text_lg().font_semibold().text_color(colors.foreground).child("SSH 진단 설정"))
-        .child(button("close-ssh-diagnostics", "닫기", () => closeOverlay(this.id))))
+        .child(div().text_lg().font_semibold().text_color(colors.foreground).child("SSH Diagnostics"))
+        .child(button("close-ssh-diagnostics", "Close", () => closeOverlay(this.id))))
       .child(div().text_color(colors.muted)
-        .child("연결 준비·폴더 조회·변경 감시를 한 로그에 기록합니다."))
+        .child("Record connection setup, folder reads, and file watching in one log."))
       .child(h_flex().justify_between().items_center().gap(12).py(8)
         .child(div().text_color(colors.foreground)
-          .child(stopping ? "진단 기록 중지 중…" : enabled ? "진단 기록 켜짐" : "진단 기록 꺼짐"))
-        .child(button("toggle-ssh-diagnostics", enabled || stopping ? "기록 끄기" : "기록 켜기", (_event, cx) => {
+          .child(stopping ? "Stopping recording…" : enabled ? "Recording on" : "Recording off"))
+        .child(button("toggle-ssh-diagnostics", enabled || stopping ? "Stop Recording" : "Start Recording", (_event, cx) => {
           setSshDiagnosticsEnabled(!enabled);
           this.message = null;
           cx.notify();
         }, stopping)))
       .child(div().text_color(colors.muted)
-        .child("시작 문제는 기록을 켠 뒤 Herdr를 다시 열어 재현합니다."))
+        .child("To diagnose startup issues, start recording and reopen Herdr."))
       .child(h_flex().justify_between().items_center().gap(12).border_t(1).border_color(colors.border).pt(12)
         .child(div().min_w(0).truncate().text_color(colors.muted).child(sshDiagnosticsFilename))
-        .child(button("copy-ssh-diagnostics", "로그 복사", (_event, cx) => {
+        .child(button("copy-ssh-diagnostics", "Copy Log", (_event, cx) => {
           cx.spawn(async cx => {
             try {
               const text = await readSshDiagnostics();
               if (text) cx.write_to_clipboard(text);
-              this.message = text ? "로그를 복사했습니다." : "아직 기록된 로그가 없습니다.";
+              this.message = text ? "Log copied." : "No log has been recorded yet.";
             } catch {
-              this.message = "로그를 읽을 수 없습니다.";
+              this.message = "Could not read the log.";
             }
             cx.notify();
           });
         })))
       .when(this.message || sshDiagnosticsWriteFailed(), panel => panel.child(div().text_color(colors.muted)
-        .child(sshDiagnosticsWriteFailed() ? "SSH 진단 로그를 저장하지 못했습니다." : this.message)));
+        .child(sshDiagnosticsWriteFailed() ? "Could not save the SSH diagnostics log." : this.message)));
   }
 }

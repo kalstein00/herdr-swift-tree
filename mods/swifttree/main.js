@@ -1,4 +1,4 @@
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { Button, Editor, EditorState, h_flex, Input, InputState, Scrollbar, v_flex, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
 import { appHome, checking, exec, focused, layout, nextCommand, openOverlay, pickFolder, props, run, setShared, shared, spaces, terminals, theme } from "herdr";
 import { ContentSearchView } from "./content-search-view.js";
@@ -17,12 +17,12 @@ import { connectWindowsWatcher, readWindowsWatch } from "./windows-watch-connect
 
 const messages = {
   loading: "Loading folder…",
-  waiting: "연결 후 불러올 수 있음",
+  waiting: "Available after reconnecting",
   denied: "Access denied",
   missing: "Folder no longer exists",
   failed: "Could not read folder",
   empty: "Empty folder",
-  cycle: "순환 링크",
+  cycle: "Circular link",
 };
 
 const rowHeight = 28;
@@ -686,7 +686,7 @@ export default class SwiftTree extends View {
               this.matchPreviewScroll.scroll_to_item(index, "center");
               request.status = null;
             } else {
-              request.status = "일치 위치를 미리 볼 수 없습니다";
+              request.status = "Could not preview the match";
             }
           } else {
             this.previewEditor.set_value(content);
@@ -819,11 +819,11 @@ export default class SwiftTree extends View {
         .when(preview.status === null, header => header.child(
           Button.new("expand-preview").h(24).px(8).flex_none().items_center().rounded(5)
             .border_1().border_color(colors.border).text_color(colors.foreground).text_size(12)
-            .hover(style => style.bg(colors.hover)).on_click((_event, cx) => this.openExpandedPreview(preview, cx)).child("크게 보기")))
+            .hover(style => style.bg(colors.hover)).on_click((_event, cx) => this.openExpandedPreview(preview, cx)).child("Expand")))
         .child(previewCloseButton("close-preview", colors, (_event, cx) => this.closePreview(cx))))
       .when(preview.partial && preview.status === null, panel => panel.child(
         div().flex_none().px(10).py(3).text_color(colors.muted)
-          .child(preview.matchContext ? "일치 줄 주변" : "Showing the start of the file")))
+          .child(preview.matchContext ? "Around the matching line" : "Showing the start of the file")))
       .when(preview.expansionError, panel => panel.child(
         div().flex_none().px(10).py(3).text_color(colors.muted).child("Expanded preview unavailable")))
       .child(content);
@@ -942,19 +942,20 @@ export default class SwiftTree extends View {
               this.showingContentSearch = false;
               this.focus.focus();
               cx.notify();
-            }).child("트리"))
+            }).child("Tree"))
           .child(Button.new("show-content-search").px(6).h(26).rounded(4)
             .when(this.showingContentSearch, button => button.bg(colors.selected))
             .text_color(colors.foreground).on_click((_event, cx) => this.showContentSearch(cx))
-            .child("내용 검색")))
-        .child(Button.new("open-ssh-diagnostics").px(6).h(26).rounded(4)
-          .text_color(colors.foreground).on_click(() => openOverlay({
-            mod: "swifttree", kind: "dialog", frame: "none", width: 480, props: { role: "ssh-diagnostics" },
-          })).child("SSH 진단"))
+            .child("Search")))
         .child(div().flex_1().min_w(0).truncate().text_right().text_color(colors.muted)
-          .child(this.showingContentSearch ? "" : this.root?.name ?? "")))
+          .child(this.showingContentSearch ? "" : this.root?.name ?? ""))
+        .child(Button.new("open-ssh-diagnostics").size(26).flex_none().rounded(4)
+          .items_center().justify_center().tooltip("SSH Diagnostics").accessibility_label("SSH Diagnostics")
+          .hover(button => button.bg(colors.hover)).on_click(() => openOverlay({
+            mod: "swifttree", kind: "dialog", frame: "none", width: 480, props: { role: "ssh-diagnostics" },
+          })).child(svg("mods/swifttree/debug.svg").size(16).text_color(colors.foreground))))
       .when(root?.remote?.offline || root?.watchUnavailable, panel => panel.child(div().px(14).py(5)
-        .text_color(colors.muted).child(root.remote?.offline ? "연결 끊김 · 마지막으로 확인한 내용" : "Live updates unavailable")))
+        .text_color(colors.muted).child(root.remote?.offline ? "Disconnected · Showing last known contents" : "Live updates unavailable")))
       .child(this.showingContentSearch && this.contentSearch ? this.contentSearch.render(colors) : root ? v_flex().relative().flex_1().min_h(0).p(6)
         .child(list)
         .child(Scrollbar.vertical("swifttree-rows").absolute().inset_0()) : this.renderChooser(this.scope, colors))

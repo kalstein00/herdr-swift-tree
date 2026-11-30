@@ -9,15 +9,15 @@ async function searchFailure(root, error, readMachines) {
   if (machine && (detail.includes(machine + " is unreachable") ||
       detail.includes("lost the line to " + machine + " during the call") ||
       detail.includes("still connecting to " + machine))) {
-    return machine + " · SSH 연결 끊김";
+    return machine + " · SSH disconnected";
   }
   if (/cannot (?:start|run) rg: (?:no such file or directory|program not found)/i.test(detail)) {
-    return (machine ?? "로컬") + " · ripgrep (rg)를 찾을 수 없습니다";
+    return (machine ?? "Local") + " · ripgrep (rg) not found";
   }
   if (machine && await readLinuxMachineState(readMachines, machine) === "offline") {
-    return machine + " · SSH 연결 끊김";
+    return machine + " · SSH disconnected";
   }
-  return machine ? machine + " · 원격 ripgrep 검색 실패" : "로컬 ripgrep 검색 실패 · " + detail;
+  return machine ? machine + " · Remote ripgrep search failed" : "Local ripgrep search failed · " + detail;
 }
 
 export class ContentSearchView {
@@ -27,7 +27,7 @@ export class ContentSearchView {
     this.open = open;
     this.changeRoot = changeRoot;
     this.access = access;
-    this.input = InputState.new({ placeholder: "파일 내용 입력…" });
+    this.input = InputState.new({ placeholder: "Search file contents…" });
     this.listFocus = cx.focus_handle();
     this.scroll = VirtualListScrollHandle.new();
     this.rows = [];
@@ -70,11 +70,11 @@ export class ContentSearchView {
     this.rows = [];
     this.selected = -1;
     if (!query.trim() || !root?.folder) {
-      this.message = !query.trim() ? "" : "탐색 루트를 선택하세요";
+      this.message = !query.trim() ? "" : "Choose a folder to search";
       cx.notify();
       return;
     }
-    this.message = "파일 내용 검색 중…";
+    this.message = "Searching file contents…";
     cx.notify();
     const search = this.access.search();
     this.runningSearch = search;
@@ -84,8 +84,8 @@ export class ContentSearchView {
         if (revision !== this.revision) return;
         this.rows = files.flatMap(file => [{ file }, ...file.matches.map(match => ({ file, match }))]);
         this.message = partial
-          ? "검색 출력 한도 초과 · 일부 결과만 표시됩니다"
-          : this.rows.length ? "" : "일치하는 결과가 없습니다";
+          ? "Output limit reached · Showing partial results"
+          : this.rows.length ? "" : "No matches found";
         if (this.rows.length) this.scroll.scroll_to_item(0, "top");
       } catch (error) {
         if (revision !== this.revision) return;
@@ -154,18 +154,18 @@ export class ContentSearchView {
         .border_1().border_color(colors.input).text_color(colors.foreground))
       .when(this.searchRoot, panel => panel
         .child(div().px(8).whitespace_normal().text_size(12).text_color(colors.muted)
-          .child((this.searchRoot.machine ?? "로컬") + " · " + this.searchRoot.folder))
+          .child((this.searchRoot.machine ?? "Local") + " · " + this.searchRoot.folder))
         .child(Button.new("content-current-folder").h(26).px(7).rounded(4)
           .border_1().border_color(colors.border).text_color(colors.foreground)
           .disabled(!this.input.value().trim() || !this.getRoot()?.folder)
-          .on_click((_event, cx) => this.search(cx, this.getRoot())).child("현재 폴더에서 검색")))
+          .on_click((_event, cx) => this.search(cx, this.getRoot())).child("Search Current Folder")))
       .child(Button.new("content-include-hidden").h(26).px(7).rounded(4)
         .border_1().border_color(colors.border).text_color(colors.foreground)
         .when(this.includeHidden, button => button.bg(colors.selected))
         .on_click((_event, cx) => {
           this.includeHidden = !this.includeHidden;
           this.search(cx);
-        }).child(this.includeHidden ? "숨김 파일 포함 ✓" : "숨김 파일 포함"))
+        }).child(this.includeHidden ? "Include Hidden Files ✓" : "Include Hidden Files"))
       .when(this.message, panel => panel.child(div().px(8).whitespace_normal()
         .text_color(colors.muted).child(this.message)))
       .child(v_flex().id("content-result-focus").relative().flex_1().min_h(0).track_focus(this.listFocus)

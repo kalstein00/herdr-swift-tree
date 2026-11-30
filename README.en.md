@@ -1,0 +1,101 @@
+# herdr-swift-tree
+
+[한국어](README.md)
+
+SwiftTree is a Files mod for Herdr App on Windows. It lets you browse local NTFS folders and remote Linux folders over SSH, navigate large folders with the keyboard, see external changes in open folders, and preview text files in read-only mode.
+
+## Installation and updates
+
+- **Windows** requires the native Herdr App and PowerShell. SwiftTree was tested on Windows 11 x64 with Herdr App 0.1.18 and Herdr Core 0.1.22. The installer builds the Windows helper using the system's .NET Framework C# compiler. The helper uses Windows ICU. Expanded previews require the Microsoft Edge WebView2 Runtime. [Herdr App download](https://herdr.dev/download/) · [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)
+- **SSH Linux** requires a remote machine configured in Herdr. Remote browsing uses `sh`, GNU `find`, `stat`, and `sleep`. Remote file previews use GNU `dd`, `sha256sum`, procps `ps`, and Linux `/proc`. Install SwiftTree once on Windows. [Herdr guide](https://herdr.dev/guide/)
+
+1. Download and extract `SwiftTree-windows.zip` from the latest release. You can compare the SHA-256 from `Get-FileHash .\SwiftTree-windows.zip` with the value in the release notes. [Latest release](https://github.com/kalstein00/herdr-swift-tree/releases/latest)
+2. With Herdr App open, run this command in PowerShell from the extracted folder containing `scripts`.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\install-swifttree.ps1
+```
+
+The installer clones the default layout and selects **Swifttree**. To update, extract the new ZIP and run the same command. Use `-HerdrApp` and `-AppHome` to specify a custom executable or profile location. If Windows blocks the downloaded script, verify the ZIP's SHA-256, select **Unblock** in the ZIP's properties, and extract it again.
+
+If Herdr takes too long to answer the layout switch request, the installer keeps the installed files and shortcuts and checks the active layout again. If the installer cannot confirm the switch, wait for Herdr to respond, press `Ctrl+Shift+P`, and select **Layout: Swifttree**.
+
+### Show the Files button
+
+The message `SwiftTree is installed. Herdr reports that the Swifttree layout is active.` confirms installation and layout activation. The button in the upper-right corner follows Herdr's panel settings. To show it:
+
+1. Press `Ctrl+Shift+P` in Herdr and run **Welcome**.
+2. Select **Next** until you reach **Choose your panels**. Select **Not now** to skip adding a machine.
+3. Enable **Files**, then select **Next** and **Done**. If you have no space, select **Open a space** on the last screen.
+
+The **Files** button toggles the SwiftTree panel.
+
+## Browse files
+
+Open a local Windows or SSH Linux space and select **Files**. SwiftTree uses the active terminal's current directory as the browsing root. If that directory is unavailable, it uses the space folder or your previous selection. Use **Open folder** to choose a local folder or enter an absolute path on the SSH machine. New terminals keep Herdr's configured starting directory.
+
+- Click a folder to expand it. With the tree focused, use `↑` and `↓` to select rows and `Home` or `End` to select the first or last visible tree entry. Use `→` or `Enter` to open a collapsed folder. Use `←` to collapse an open folder or move to its parent.
+- Folders appear first, with numeric-aware name sorting within each type. Running `cd` or focusing another terminal pane updates the browsing root. UTF-8 names on SSH use the same sort order as local names.
+- Open folders refresh automatically when entries are created, deleted, moved, or renamed. If Windows misses a filesystem notification, SwiftTree reads the open lists again. Healthy local watches avoid re-reading idle folders.
+- **Empty folder**, **Access denied**, and **Folder no longer exists** describe the result of reading a folder. Collapse and reopen the folder to read it again.
+
+On SSH, the first expansion reads both the folder and its watch baseline. The existing Herdr connection runs `sh`, GNU `stat`, and `sleep` to check metadata on open folders. SwiftTree refreshes folders when the metadata changes and checks symlink target types when watching starts. **Live updates unavailable** appears during a watch interruption. Open lists are checked again when watching resumes.
+
+**Loading folder…** appears while the Windows worker starts for the first SSH read. **Disconnected · Showing last known contents** appears when SSH disconnects. You can still scroll loaded folders and read an open preview. An unopened folder shows **Available after reconnecting**. When the connection returns, SwiftTree re-reads open folders and retains selection and scroll position for entries that still exist. [SSH recovery verification](docs/verification/ssh-recovery.md)
+
+You can keep scrolling and navigating with the keyboard while Git checkout or Perforce sync runs. Open folders reflect the resulting changes. [Bulk file change verification](docs/verification/vcs-bulk.md)
+
+Windows junctions and Linux symlinks to directories outside the root can be expanded and watched. Multiple links to the same directory can be expanded independently. A link back to a directory already visited in the current branch shows **Circular link** and stops that branch. [External link verification](docs/verification/external-links.md)
+
+## Preview files
+
+Click a file or select it and press `Enter` to open a read-only preview below the tree. The preview's **×** closes it and keeps the tree selection. Click the file again or press `Enter` to reopen it. Arrow keys move the selection. A partial inline preview shows **Showing the start of the file**.
+
+Select **Expand** to open the current file from its first line in the center of the Herdr window. Local and SSH files can be read to the end, including files over 1 MiB. **Source** mode has line numbers and syntax highlighting for supported languages, with text selection and copying. Press `Ctrl+F` to search or `Ctrl+End` to jump to the end. Press `Esc` or select **×** to return to the previous inline preview position. Reopen the file from Files to load its current contents after a remote reconnect or a change during reading.
+
+For `.md` and `.markdown` files, the expanded **Document** tab renders headings, lists, tables, code blocks, internal links, Mermaid diagrams, and math. **Source** opens the same file as read-only text. Inline previews show source text.
+
+For long documents, SwiftTree resolves references across the entire file before showing the first section. Mermaid and math render when they are reached by scrolling or following a link. Expanded previews reuse the WebView2 instance prepared by Herdr. [Windows and SSH first-render verification](docs/verification/preview-performance.md)
+
+## Search filenames
+
+Press `Ctrl+P` in a local Windows or SSH Linux space using the SwiftTree layout. The picker searches under the current browsing root, including collapsed folders, and opens from a focused terminal or a closed Files panel.
+
+Filename matches are ranked as exact, prefix, contiguous, and then ordered but non-contiguous matches. The starts of words separated by hyphens, periods, or changes in capitalization receive a higher score. For example, `trows` finds `tree-rows.js`. Double quotes require a contiguous match, as in `"rs"`. Matching is case-insensitive.
+
+Relative paths distinguish files with the same name. Type `server/con` to narrow by relative path. SwiftTree shows up to 512 top matches. Use the arrow keys and `Enter`, or click a result, to open its preview. `Esc` closes the picker and restores focus. The search skips `.git` contents, directory junctions, and directory symlinks. Local Windows searches also apply the repository's `.gitignore` rules when Git is available.
+
+On SSH, ripgrep 13 or newer runs `rg --files` on the server with `.gitignore`, `.ignore`, and `.rgignore` rules. Git-tracked files still appear if later added to `.gitignore`. Symlinks to regular files are checked against Git's ignore rules. If ripgrep is unavailable or too old, SwiftTree uses GNU `find` and applies `.gitignore` when Git is available. The persistent connection sends the listing and requires GNU `split` on the remote machine.
+
+The picker shows files from `rg --files` first, then adds confirmed file symlinks and tracked ignored files. Reopening the same SSH root uses the last completed listing in memory while the new listing loads. Newly found files are added as they arrive. Deletions and renames are reflected when the refreshed list completes. The cache lasts while Herdr is running.
+
+## Search file contents
+
+Press `Ctrl+Shift+F` in the SwiftTree layout to open **Search** in the Files panel. Ripgrep (`rg`) must be available to Herdr on the machine being searched. Pause typing or press `Enter` to run a case-insensitive literal search. Results show relative paths, line numbers, and matching excerpts grouped by file.
+
+Changing the query cancels the previous SSH content search. Folder watches continue while the search runs.
+
+Use the arrow keys and `Enter`, or click a result, to preview the read-only source and matching excerpt. Select **Tree** to return to browsing. **Include Hidden Files** includes hidden entries and still applies ignore rules. The default key for terminal and scrollback search is `Ctrl+Shift+G`. The installer reports conflicts with custom shortcuts.
+
+When the panel says **Showing partial results**, narrow the query or select **Search Current Folder** to use a more specific folder.
+
+The machine and search root appear below the search box. The first search uses the current browsing root. Subsequent searches use that search root. Changing terminals or running `cd` leaves existing results linked to the original files. Select **Search Current Folder** to run the same query from the active browsing root. Each space retains its query, results, selection, and scroll position while the Herdr window is open.
+
+Matches beyond the start of a large file show **Around the matching line** in the inline preview. Markdown results open as source with Markdown syntax visible.
+
+## SSH diagnostics
+
+Click the debug icon at the right end of the Files header to open **SSH Diagnostics**. Hover over the icon to see its label. Recording is off by default. For a startup problem, select **Start Recording**, reopen Herdr, and open the affected SSH folder. Select **Stop Recording** after reproducing the issue. **Stopping recording…** stays visible until pending writes complete. The recording preference persists across restarts.
+
+The log records Windows worker and persistent `hc connect` readiness, folder reads, and watch failures and recovery. `core_connect` uses the worker's connection-ready timestamp. File search records the overall outcome as `filename_search` and stage events as `filename_scan`, `filename_supplement`, `filename_fallback`, `filename_page`, and `filename_cleanup`. Results can appear during cleanup. Closing the picker records an active request as `cancelled`.
+
+The Herdr profile holds the latest 512 events in `swifttree-ssh-diagnostics.jsonl`. Select **Copy Log** to copy it. The log excludes search queries, file and folder paths, machine names, file contents, and credentials.
+
+## Return to the built-in Files panel
+
+Press `Ctrl+Shift+P`, search for `layout`, and select **Layout: Herdr**. Use the **Files** button to open the built-in panel. To return to SwiftTree, select **Layout: Swifttree**.
+
+## Verification and license
+
+- The installer was checked on Windows NTFS and QEMU SSH Linux with ext4. The verification records cover installation, updates, returning to the built-in layout, large folders, filesystem changes, and SSH reconnection. [Release verification](docs/verification/release-candidate.md) · [Windows UI verification](docs/verification/windows-native-ui.md)
+- SwiftTree is released under the MIT license. [License](LICENSE)

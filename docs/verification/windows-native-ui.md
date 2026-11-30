@@ -198,7 +198,7 @@ uv run --isolated --python 3.13 --with pillow --with winrt-Windows.Media.Ocr --w
 
 같은 NTFS와 SSH 합성 루트에 언어를 식별할 수 없는 확장자의 텍스트 파일을 추가한다. 기존 `alpha.js`는 구문 강조와 줄 번호를 확인하는 데 사용한다. `example.ts`, `.ts`, `.bashrc`, `example.js.erb`로 파일명·복합 확장자도 확인한다.
 
-1. `alpha.js`를 열고 방향키로 `bravo.txt`를 선택한 뒤 아래쪽 본문을 휠로 스크롤한다. `inline.png`를 저장하고 제목 줄의 **크게 보기**를 누른다. 기본 1600×1025 프레임에서 클릭 위치는 `(1500, 574)`다. `expanded.png`에 `alpha.js`의 제목과 1번 줄이 나오며 키워드와 문자열에 구문 강조가 적용돼야 한다. 파일 읽기를 관측할 수 있으면 같은 파일을 다시 열 때의 양성 대조와 비교한다.
+1. `alpha.js`를 열고 방향키로 `bravo.txt`를 선택한 뒤 아래쪽 본문을 휠로 스크롤한다. `inline.png`를 저장하고 제목 줄의 **Expand**를 누른다. 기본 1600×1025 프레임에서 클릭 위치는 `(1500, 574)`다. `expanded.png`에 `alpha.js`의 제목과 1번 줄이 나오며 키워드와 문자열에 구문 강조가 적용돼야 한다. 파일 읽기를 관측할 수 있으면 같은 파일을 다시 열 때의 양성 대조와 비교한다.
 2. 확대 화면에서 첫 줄을 선택해 복사하고 클립보드의 전체 문장을 비교한다. 타이핑과 붙여넣기를 한 뒤 같은 문장을 다시 복사하고 원본 파일도 비교한다. 알 수 없는 확장자의 파일을 같은 방법으로 열어 일반 텍스트가 줄 번호와 함께 표시되는지 확인한다.
 3. 확대 화면에서 스크롤한 뒤 `Esc`로 닫고 `returned.png`를 찍는다. 아래쪽에서 보던 줄과 트리 선택이 유지됐는지 확인한다. 다시 확대하면 1번 줄에서 시작해야 한다. 다시 스크롤한 뒤 중앙의 **×**로 닫아서 같은 확인을 반복한다. 이어서 아래쪽 **×**가 아래 미리보기만 닫는지 확인한다.
 4. 로딩, 빈 파일, 읽기 실패, 표시 불가 상태에는 아래쪽 **×**만 보여야 한다. Files 패널을 좁힌 상태에서 두 버튼이 겹치거나 잘리지 않는지 보고 각각 눌러 확인한다.
@@ -211,15 +211,15 @@ Windows NTFS와 SSH Linux 모두 Windows Graphics Capture로 확대 창을 캡�
 
 헤딩, 목록, 표, 코드 펜스, Mermaid, 인라인·블록 수식과 문서 하단 헤딩을 가리키는 참조 링크가 들어 있는 `.md`를 준비한다. 다른 제목을 가진 `.markdown`과 일반 `.txt`도 같은 루트에 둔다.
 
-1. Files에서 `.md`를 선택하고 아래쪽 원문을 스크롤한다. **크게 보기**가 첫 화면에 **문서 보기**를 열면 표 셀, 코드와 다이어그램, 두 종류 수식을 확대 창에서 캡처해 확인한다. 문서 내 참조 링크를 클릭해 하단 제목으로 이동한다.
-2. **원문**을 누르고 같은 파일명과 줄 번호, Markdown 기호가 보이는지 확인한다. 원문을 선택해 복사한 텍스트를 파일과 비교한다. **문서 보기**로 돌아가 하단 제목이 보이는 상태에서 `Esc`로 닫는다.
-3. 같은 파일을 다시 열어 처음부터 **문서 보기**로 시작하는지 확인한다. **원문**에서 중앙의 **×**로 닫는다. 두 번 닫은 뒤 Herdr 창이 포커스를 되찾고 아래쪽 선택과 스크롤 위치가 같은지 캡처를 비교한다.
+1. Files에서 `.md`를 선택하고 아래쪽 원문을 스크롤한다. **Expand**가 첫 화면에 **Document**를 열면 표 셀, 코드와 다이어그램, 두 종류 수식을 확대 창에서 캡처해 확인한다. 문서 내 참조 링크를 클릭해 하단 제목으로 이동한다.
+2. **Source**을 누르고 같은 파일명과 줄 번호, Markdown 기호가 보이는지 확인한다. 원문을 선택해 복사한 텍스트를 파일과 비교한다. **Document**로 돌아가 하단 제목이 보이는 상태에서 `Esc`로 닫는다.
+3. 같은 파일을 다시 열어 처음부터 **Document**로 시작하는지 확인한다. **Source**에서 중앙의 **×**로 닫는다. 두 번 닫은 뒤 Herdr 창이 포커스를 되찾고 아래쪽 선택과 스크롤 위치가 같은지 캡처를 비교한다.
 4. `.markdown`과 `.txt`를 차례로 확대한다. 각각 새 파일이 표시되고 `.txt`에는 보기 전환 버튼이 표시되지 않아야 한다. 오프라인 설치본의 로컬 자산이 같은 동작을 제공하는지 확인한다.
 
 #### Windows 로컬과 SSH Linux의 대용량 파일
 
 1. 1 MiB에서 1바이트 모자란 파일, 정확히 1 MiB인 파일, 1바이트 초과한 파일, 8 MiB 파일, 32 MiB 파일을 만든다. 파일명에 0을 채운 8자리 바이트 수를 쓴다(예 `01048577.txt`). 첫 줄에는 `TOP SIZE PROOF`와 바이트 크기를, 마지막 줄에는 `END SIZE PROOF`와 바이트 크기를 넣는다. 64 KiB 경계를 UTF-8 한글 문자 중간에 둔 파일도 준비한다.
-2. 격리 Herdr에서 Files를 열고 각 파일을 클릭한다. 아래쪽의 파일명과 **Showing the start of the file**을 확인하고 `inline.png`로 저장한다. **크게 보기**를 눌러 중앙 뷰어의 첫 줄을 캡처한다. `Ctrl+End`로 끝에 가서 마지막 줄도 캡처한다. 아래 명령에서 `1048577`을 검증 파일의 바이트 크기로 바꾼다.
+2. 격리 Herdr에서 Files를 열고 각 파일을 클릭한다. 아래쪽의 파일명과 **Showing the start of the file**을 확인하고 `inline.png`로 저장한다. **Expand**를 눌러 중앙 뷰어의 첫 줄을 캡처한다. `Ctrl+End`로 끝에 가서 마지막 줄도 캡처한다. 아래 명령에서 `1048577`을 검증 파일의 바이트 크기로 바꾼다.
 3. 32 MiB 파일의 끝 문구와 UTF-8 경계 문구를 `Ctrl+F`로 찾는다. 본문 선택과 클립보드 내용을 비교하고 타이핑이나 붙여넣기 뒤에도 같은 본문을 복사할 수 있는지 확인한다. 시작 전과 종료 후 원본 파일의 SHA-256도 비교한다.
 4. 격리 프로필을 시작할 때 `SWIFTTREE_PREVIEW_TRACE`에 작업용 절대 경로를 지정한다. Files를 열기 전에 `prewarm/ready`를 확인한다. 창을 숨겼다가 열 때의 창 핸들, 호스트 PID, 브라우저 PID를 확인한다. 열기 전후에 Herdr의 네이티브 포커스를 확인하고, 격리 Herdr가 종료된 뒤 해당 호스트가 종료되는지 확인한다.
 
@@ -279,7 +279,7 @@ Git 검증은 -GitScope를 사용한다. 합성 Git 저장소의 sub/nested에 P
 
 설치 후보에서 기본 키와 충돌 프로필을 각각 확인한다. 빈 검색, 결과 없음, 검색 중, 로컬 `rg` 미설치 상태는 다른 화면으로 확인한다. 검증 프로필의 PATH에서만 `rg`를 제거해 미설치 상태를 재현할 수 있다.
 
-검색 루트와 복원은 같은 space에 두 다른 폴더의 터미널을 열고 별도 space에 필터 검증용 루트를 연 상태에서 `-ContentScope`로 검증한다. 첫 터미널의 `fixture` 폴더에 `Scope01.txt`부터 `Scope34.txt`와 `ScopeOriginal.txt`를 둔다. 모두 `scopeproof`를 포함하며 마지막 파일의 표식은 `originalfile`이다. 다른 pane의 시작 폴더는 두 번째 루트를 사용한다. `-AlternateRoot`의 `ScopeCd`는 그 pane에서 이동할 세 번째 폴더이고, `ScopeCdMatch.txt`에 `scopeproof cdfile`을 둔다. `-AlternateContentPane`과 `-OtherContentSpaceTerminal`에는 실제 터미널 주소를 넘긴다. 결과 끝으로 이동한 후 트리 전환, Files 다시 열기, space 전환을 각각 확인한다. 복귀한 캡처에서 선택과 주변 행을 검사하고, 다른 pane에서 원래 결과 열기, `cd`, **현재 폴더에서 검색** 순서로 원문·검색 루트·결과의 변화를 대조한다.
+검색 루트와 복원은 같은 space에 두 다른 폴더의 터미널을 열고 별도 space에 필터 검증용 루트를 연 상태에서 `-ContentScope`로 검증한다. 첫 터미널의 `fixture` 폴더에 `Scope01.txt`부터 `Scope34.txt`와 `ScopeOriginal.txt`를 둔다. 모두 `scopeproof`를 포함하며 마지막 파일의 표식은 `originalfile`이다. 다른 pane의 시작 폴더는 두 번째 루트를 사용한다. `-AlternateRoot`의 `ScopeCd`는 그 pane에서 이동할 세 번째 폴더이고, `ScopeCdMatch.txt`에 `scopeproof cdfile`을 둔다. `-AlternateContentPane`과 `-OtherContentSpaceTerminal`에는 실제 터미널 주소를 넘긴다. 결과 끝으로 이동한 후 트리 전환, Files 다시 열기, space 전환을 각각 확인한다. 복귀한 캡처에서 선택과 주변 행을 검사하고, 다른 pane에서 원래 결과 열기, `cd`, **Search Current Folder** 순서로 원문·검색 루트·결과의 변화를 대조한다.
 
 `-ContentSpaceRestore`는 space 복원만 확인한다. 첫 터미널은 `Anchor.txt`가 있는 루트, `-OtherContentSpaceTerminal`은 `Visible.txt`가 있는 필터 검증용 루트로 설정한다. 두 결과를 차례로 보고 첫 space로 돌아왔을 때 `Anchor.txt`가 복원되는지 기준 후보와 설치 후보에서 같은 동작으로 검사한다.
 
@@ -353,10 +353,10 @@ Windows 프로세스 시작 이벤트를 수집할 때는 이미 상주 연결�
 
 VS Code는 **Remote-SSH: Show Log**로 원격 연결 로그 채널을 연다. SwiftTree는 Files의 별도 설정창에서 기록을 켜고 지정된 진단 필드만 저장하거나 복사할 수 있게 한다. [VS Code Remote–SSH 진단](https://code.visualstudio.com/docs/remote/troubleshooting#reporting-issues)
 
-3561×1825 격리 Windows Herdr 창에서 SSH 탐색 루트와 오른쪽 Files 패널을 표시한다. 새 프로필에서 일반 폴더 조회와 감시가 이뤄진 뒤 `swifttree-ssh-diagnostics.jsonl`이 아직 없는지 확인한다. `-SshDiagnostics -SshDiagnosticsAction enable`로 **SSH 진단**을 열고 기본 꺼짐 상태와 켜기 동작을 확인한다.
+3561×1825 격리 Windows Herdr 창에서 SSH 탐색 루트와 오른쪽 Files 패널을 표시한다. 새 프로필에서 일반 폴더 조회와 감시가 이뤄진 뒤 `swifttree-ssh-diagnostics.jsonl`이 아직 없는지 확인한다. Files 헤더 오른쪽 끝의 디버그 아이콘에 마우스를 올리면 **SSH Diagnostics** 툴팁이 표시돼야 한다. `-SshDiagnostics -SshDiagnosticsAction enable`로 아이콘을 눌러 **SSH Diagnostics**을 열고 기본 꺼짐 상태와 켜기 동작을 확인한다.
 
 같은 프로필로 Herdr를 다시 연다. 격리 Debian 게스트의 합성 폴더에서 `find` 열거와 감시 셸의 `stat` 호출에 각각 실패를 주입한다. 두 오류가 표시되면 주입을 끝내고 새 파일을 만들어 목록과 감시가 복구되는지 확인한다. 같은 JSONL에서 `directory_worker`, `core_connect`, `folder_read`, `watch_sample`, `watch_state`가 시간순으로 기록되는지 확인한다. 합성 경로·머신 이름·파일 내용·오류 메시지에 넣은 표식이 로그에 남지 않아야 한다.
 
 `-SshDiagnostics -SshDiagnosticsAction disable`로 다시 연 설정창의 켜짐 상태, 로그 복사, 기록 끄기를 확인한다. 이후 SSH에서 목록 조회와 감시가 실행돼도 로그 파일의 SHA-256이 유지되는지 확인한다.
 
-로그 쓰기 중 끄기를 검증할 때는 이미 요청된 로컬 쓰기를 보류한다. **진단 기록 중지 중…**이 표시되고 새 이벤트가 차단되는지 확인한다. 쓰기를 풀면 **진단 기록 꺼짐**이 표시되고, 이후 로그 파일이 바뀌지 않아야 한다. 연결 시각을 검증할 때는 새 Herdr 세션에서 첫 SSH 조회와 감시 응답을 보류한다. 응답을 푼 뒤 `core_connect`의 시각이 보류를 확인한 시각보다 늦지 않은지 확인하고, 같은 연결을 파일 이름 검색에서 사용해도 같은 준비 이벤트가 추가되지 않는지 확인한다.
+로그 쓰기 중 끄기를 검증할 때는 이미 요청된 로컬 쓰기를 보류한다. **Stopping recording…**이 표시되고 새 이벤트가 차단되는지 확인한다. 쓰기를 풀면 **Recording off**이 표시되고, 이후 로그 파일이 바뀌지 않아야 한다. 연결 시각을 검증할 때는 새 Herdr 세션에서 첫 SSH 조회와 감시 응답을 보류한다. 응답을 푼 뒤 `core_connect`의 시각이 보류를 확인한 시각보다 늦지 않은지 확인하고, 같은 연결을 파일 이름 검색에서 사용해도 같은 준비 이벤트가 추가되지 않는지 확인한다.

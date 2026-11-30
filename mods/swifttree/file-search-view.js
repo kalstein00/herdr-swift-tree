@@ -46,7 +46,7 @@ export class FileSearchView {
     this.returnTarget = shared(filenameReturnTarget);
     if (this.returnTarget) setShared(filenameReturnTarget, null);
     this.resolveRoot = resolveRoot;
-    this.input = InputState.new({ placeholder: "파일 이름 입력…" });
+    this.input = InputState.new({ placeholder: "Search filenames…" });
     this.focus = cx.focus_handle();
     this.files = [];
     this.rows = [];
@@ -233,8 +233,8 @@ export class FileSearchView {
         .rounded(5).text_color(colors.foreground));
     if (!this.input.value().trim()) return panel;
     if (!this.rows.length) {
-      const message = this.loading || this.matchJob ? "파일 검색 중…" :
-        this.failed ? "파일 목록을 읽을 수 없습니다" : "일치하는 파일이 없습니다";
+      const message = this.loading || this.matchJob ? "Searching filenames…" :
+        this.failed ? "Could not read the file list" : "No matching files";
       return panel.child(div().px(9).py(5).text_color(colors.muted).child(message));
     }
     const root = this.root;
