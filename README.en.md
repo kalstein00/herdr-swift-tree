@@ -61,6 +61,8 @@ Select a heading in the left outline to jump to it in the document. Documents wi
 
 As you scroll the document, the outline highlights the last heading to pass the top of the document pane. If that heading is outside the outline's visible area, the outline scrolls just far enough to show it.
 
+Drag the vertical divider to resize the outline, or use the left and right arrow keys while the divider has focus. SwiftTree remembers the width across Markdown files and Herdr restarts in the same profile. A narrow window reduces the outline width to leave room for the document, then hides the outline if space runs out. Widen the window to restore the saved width.
+
 For long documents, SwiftTree resolves references across the entire file before showing the first section. Mermaid and math render when they are reached by scrolling or following a link. Expanded previews reuse the WebView2 instance prepared by Herdr. [Windows and SSH first-render verification](docs/verification/preview-performance.md)
 
 ## Search filenames

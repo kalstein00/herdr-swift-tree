@@ -9,7 +9,7 @@ body { display: flex; flex-direction: column; height: 100dvh; margin: 0; }
 header { display: flex; align-items: center; gap: 1rem; padding: 0.55rem 0.9rem; border-bottom: 1px solid GrayText; }
 #filename { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
 #state { flex: none; color: GrayText; }
-#views { --outline-width: min(16rem, 40%); position: relative; flex: 1; min-height: 0; }
+#views { position: relative; flex: 1; min-height: 0; }
 main { position: absolute; inset: 0; }
 [hidden] { display: none !important; }
 #view-mode { display: flex; gap: 0.25rem; }
@@ -25,14 +25,27 @@ main { position: absolute; inset: 0; }
 #view-mode button[aria-pressed="true"] { background: ButtonFace; border-color: GrayText; }
 #document-view { overflow: auto; contain: paint; }
 #document-outline {
+  display: none;
   position: absolute;
   inset: 0 auto 0 0;
   box-sizing: border-box;
   width: var(--outline-width);
   overflow: auto;
-  border-inline-end: 1px solid GrayText;
 }
-#document-outline:not([hidden]) + #document-view { inset-inline-start: var(--outline-width); }
+#outline-splitter {
+  display: none;
+  position: absolute;
+  inset: 0 auto 0 var(--outline-width);
+  width: var(--outline-divider);
+  background: linear-gradient(90deg, transparent 50%, GrayText 50%, GrayText calc(50% + 1px), transparent calc(50% + 1px));
+  cursor: col-resize;
+  touch-action: none;
+}
+#outline-splitter:hover, #outline-splitter:focus-visible { background: color-mix(in srgb, Highlight 30%, Canvas); }
+.outline-fits > #document-outline, .outline-fits > #document-outline:not([hidden]) + #outline-splitter { display: block; }
+.outline-fits > #document-outline:not([hidden]) ~ #document-view {
+  inset-inline-start: calc(var(--outline-width) + var(--outline-divider));
+}
 #document-outline ul { list-style: none; margin: 0; padding: 0.5rem; }
 #document-outline button {
   width: 100%;

@@ -351,6 +351,7 @@ internal sealed class SwiftTreePreviewHost : Form
             var window = processId == ownerProcess.Id ? foreground : ownerProcess.MainWindowHandle;
             Rectangle bounds;
             if (window == IntPtr.Zero || !GetBounds(window, out bounds)) return false;
+            FormBorderStyle = request.IsMarkdown ? FormBorderStyle.Sizable : FormBorderStyle.FixedDialog;
             Bounds = bounds;
             ownerWindow = window;
         }
@@ -386,7 +387,7 @@ internal sealed class SwiftTreePreviewHost : Form
                     return prefix;
                 });
                 if (revision != generation) return;
-                Post(new { action = "begin", id = revision, name = request.name, text = text });
+                Post(new { action = "begin", id = revision, name = request.name, markdown = request.IsMarkdown, text = text });
                 Trace("document/prefix");
                 int rangeBytes = request.machine == null ? SwiftTreePreviewText.RangeBytes : SwiftTreeLinuxPreviewFile.RangeBytes;
                 while (!file.AtEnd)
@@ -531,6 +532,14 @@ internal sealed class SwiftTreePreviewHost : Form
         public int column { get; set; }
         public string path { get; set; }
         public string name { get; set; }
+        public bool IsMarkdown
+        {
+            get
+            {
+                return name != null && (name.EndsWith(".md", StringComparison.OrdinalIgnoreCase)
+                    || name.EndsWith(".markdown", StringComparison.OrdinalIgnoreCase));
+            }
+        }
         public string version { get; set; }
         public string prefixHash { get; set; }
         public string machine { get; set; }

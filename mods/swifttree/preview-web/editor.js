@@ -4,6 +4,7 @@ import { languages } from "@codemirror/language-data";
 import { search, searchKeymap } from "@codemirror/search";
 import { Annotation, Compartment, EditorState } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
+import { connectOutlineSplitter } from "./outline-splitter.js";
 
 const bridge = window.chrome.webview;
 const filename = document.querySelector("#filename");
@@ -14,6 +15,7 @@ const documentOutline = document.querySelector("#document-outline");
 const viewMode = document.querySelector("#view-mode");
 const showDocument = document.querySelector("#show-document");
 const showSource = document.querySelector("#show-source");
+connectOutlineSplitter(document.querySelector("#views"), document.querySelector("#outline-splitter"));
 const language = new Compartment();
 const sourceUpdate = Annotation.define();
 const editorTheme = EditorView.theme({}, { dark: matchMedia("(prefers-color-scheme: dark)").matches });
@@ -104,7 +106,7 @@ bridge.addEventListener("message", ({ data }) => {
       resetDocument();
       current = {
         id: data.id,
-        markdown: /\.(?:md|markdown)$/i.test(data.name),
+        markdown: data.markdown,
         prefixEndsInCR: data.text.endsWith("\r"),
         parts: [],
       };
