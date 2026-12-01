@@ -48,6 +48,7 @@ main { position: absolute; inset: 0; }
   cursor: pointer;
 }
 #document-outline button:hover { background: ButtonFace; }
+#document-outline button[aria-current="location"] { color: HighlightText; background: Highlight; }
 /* Mermaid measures its hidden canvases while the user reads the source. */
 #document-view[hidden] { display: block !important; visibility: hidden; opacity: 0; }
 #document-view:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }

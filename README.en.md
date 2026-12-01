@@ -59,6 +59,8 @@ For `.md` and `.markdown` files, the expanded **Document** tab renders headings,
 
 Select a heading in the left outline to jump to it in the document. Documents without headings and the **Source** view use the full window width.
 
+As you scroll the document, the outline highlights the last heading to pass the top of the document pane. If that heading is outside the outline's visible area, the outline scrolls just far enough to show it.
+
 For long documents, SwiftTree resolves references across the entire file before showing the first section. Mermaid and math render when they are reached by scrolling or following a link. Expanded previews reuse the WebView2 instance prepared by Herdr. [Windows and SSH first-render verification](docs/verification/preview-performance.md)
 
 ## Search filenames

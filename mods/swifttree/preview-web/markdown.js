@@ -60,7 +60,7 @@ function followDocumentLink(article, event) {
 
 function buildOutline(article, jobs) {
   const list = document.createElement("ul");
-  for (const heading of article.querySelectorAll("h1, h2, h3, h4, h5, h6")) {
+  const entries = Array.from(article.querySelectorAll("h1, h2, h3, h4, h5, h6"), heading => {
     const item = list.appendChild(document.createElement("li"));
     const button = item.appendChild(document.createElement("button"));
     button.type = "button";
@@ -75,8 +75,56 @@ function buildOutline(article, jobs) {
       heading.focus({ preventScroll: true });
       heading.scrollIntoView({ block: "start", inline: "nearest" });
     });
+    return { heading, button };
+  });
+  return { list, entries };
+}
+
+function trackOutlinePosition(viewport, outline, article, entries) {
+  let active;
+  let frame = 0;
+
+  function update() {
+    frame = 0;
+    const top = viewport.getBoundingClientRect().top + 1;
+    let first = 0;
+    let end = entries.length;
+    // The headings are in document order. Find the last one above the reading edge.
+    while (first < end) {
+      const middle = Math.floor((first + end) / 2);
+      if (entries[middle].heading.getBoundingClientRect().top <= top) first = middle + 1;
+      else end = middle;
+    }
+    const next = entries[first - 1]?.button;
+    if (next !== active) {
+      active?.removeAttribute("aria-current");
+      active = next;
+      active?.setAttribute("aria-current", "location");
+    }
+    if (!active) return;
+    const row = active.getBoundingClientRect();
+    const pane = outline.getBoundingClientRect();
+    if (row.top < pane.top) outline.scrollTop += row.top - pane.top;
+    else if (row.bottom > pane.bottom) outline.scrollTop += row.bottom - pane.bottom;
   }
-  return list;
+
+  function schedule() {
+    if (!frame) frame = requestAnimationFrame(update);
+  }
+
+  const layout = new ResizeObserver(schedule);
+  return function setTracking(visible) {
+    layout.disconnect();
+    viewport.removeEventListener("scroll", schedule);
+    cancelAnimationFrame(frame);
+    frame = 0;
+    if (visible && entries.length) {
+      layout.observe(article);
+      layout.observe(viewport);
+      viewport.addEventListener("scroll", schedule, { passive: true });
+      schedule();
+    }
+  };
 }
 
 export function mountMarkdown(viewport, outline, source) {
@@ -174,8 +222,9 @@ export function mountMarkdown(viewport, outline, source) {
   article.append(section);
   article.addEventListener("click", event => followDocumentLink(article, event));
   viewport.append(article);
-  const outlineItems = buildOutline(article, jobs);
-  outline.replaceChildren(outlineItems);
+  const { list, entries } = buildOutline(article, jobs);
+  outline.replaceChildren(list);
+  const setTracking = trackOutlinePosition(viewport, outline, article, entries);
 
   const pending = new Map();
   for (const node of article.querySelectorAll("[data-preview-work]")) {
@@ -204,7 +253,8 @@ export function mountMarkdown(viewport, outline, source) {
   }, { root: viewport, threshold: Number.EPSILON });
 
   function setVisible(visible) {
-    outline.hidden = !visible || !outlineItems.childElementCount;
+    outline.hidden = !visible || entries.length === 0;
+    setTracking(visible);
     observer.disconnect();
     if (visible) {
       for (const node of pending.keys()) observer.observe(node);
@@ -215,6 +265,7 @@ export function mountMarkdown(viewport, outline, source) {
     setVisible,
     dispose() {
       observer.disconnect();
+      setTracking(false);
       outline.hidden = true;
       outline.replaceChildren();
     },
