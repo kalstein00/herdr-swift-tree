@@ -58,7 +58,28 @@ function followDocumentLink(article, event) {
   }
 }
 
-export function mountMarkdown(viewport, source) {
+function buildOutline(article, jobs) {
+  const list = document.createElement("ul");
+  for (const heading of article.querySelectorAll("h1, h2, h3, h4, h5, h6")) {
+    const item = list.appendChild(document.createElement("li"));
+    const button = item.appendChild(document.createElement("button"));
+    button.type = "button";
+    button.style.setProperty("--level", Number(heading.tagName[1]) - 1);
+    const label = heading.cloneNode(true);
+    for (const node of label.querySelectorAll("img, [data-preview-work]")) {
+      node.replaceWith(node.alt ?? jobs.get(node.dataset.previewWork)?.source ?? node.textContent);
+    }
+    button.textContent = label.textContent.trim() || heading.tagName;
+    button.addEventListener("click", () => {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: "start", inline: "nearest" });
+    });
+  }
+  return list;
+}
+
+export function mountMarkdown(viewport, outline, source) {
   const article = document.createElement("article");
   article.className = `cherry cherry-markdown ${dark ? "theme__dark" : "theme__default"}`;
   const jobs = new Map();
@@ -153,6 +174,8 @@ export function mountMarkdown(viewport, source) {
   article.append(section);
   article.addEventListener("click", event => followDocumentLink(article, event));
   viewport.append(article);
+  const outlineItems = buildOutline(article, jobs);
+  outline.replaceChildren(outlineItems);
 
   const pending = new Map();
   for (const node of article.querySelectorAll("[data-preview-work]")) {
@@ -181,11 +204,19 @@ export function mountMarkdown(viewport, source) {
   }, { root: viewport, threshold: Number.EPSILON });
 
   function setVisible(visible) {
+    outline.hidden = !visible || !outlineItems.childElementCount;
     observer.disconnect();
     if (visible) {
       for (const node of pending.keys()) observer.observe(node);
     }
   }
   setVisible(!viewport.hidden);
-  return { setVisible, dispose: () => observer.disconnect() };
+  return {
+    setVisible,
+    dispose() {
+      observer.disconnect();
+      outline.hidden = true;
+      outline.replaceChildren();
+    },
+  };
 }

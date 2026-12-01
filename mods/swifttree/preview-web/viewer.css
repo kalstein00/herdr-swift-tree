@@ -9,7 +9,7 @@ body { display: flex; flex-direction: column; height: 100dvh; margin: 0; }
 header { display: flex; align-items: center; gap: 1rem; padding: 0.55rem 0.9rem; border-bottom: 1px solid GrayText; }
 #filename { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
 #state { flex: none; color: GrayText; }
-#views { position: relative; flex: 1; min-height: 0; }
+#views { --outline-width: min(16rem, 40%); position: relative; flex: 1; min-height: 0; }
 main { position: absolute; inset: 0; }
 [hidden] { display: none !important; }
 #view-mode { display: flex; gap: 0.25rem; }
@@ -24,6 +24,30 @@ main { position: absolute; inset: 0; }
 }
 #view-mode button[aria-pressed="true"] { background: ButtonFace; border-color: GrayText; }
 #document-view { overflow: auto; contain: paint; }
+#document-outline {
+  position: absolute;
+  inset: 0 auto 0 0;
+  box-sizing: border-box;
+  width: var(--outline-width);
+  overflow: auto;
+  border-inline-end: 1px solid GrayText;
+}
+#document-outline:not([hidden]) + #document-view { inset-inline-start: var(--outline-width); }
+#document-outline ul { list-style: none; margin: 0; padding: 0.5rem; }
+#document-outline button {
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  padding-inline-start: calc(0.5rem + var(--level) * 0.8rem);
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+#document-outline button:hover { background: ButtonFace; }
 /* Mermaid measures its hidden canvases while the user reads the source. */
 #document-view[hidden] { display: block !important; visibility: hidden; opacity: 0; }
 #document-view:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }

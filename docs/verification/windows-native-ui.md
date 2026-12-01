@@ -228,6 +228,8 @@ Windows NTFS와 SSH Linux 모두 Windows Graphics Capture로 확대 창을 캡�
 3. 같은 파일을 다시 열어 처음부터 **Document**로 시작하는지 확인한다. **Source**에서 중앙의 **×**로 닫는다. 두 번 닫은 뒤 Herdr 창이 포커스를 되찾고 아래쪽 선택과 스크롤 위치가 같은지 캡처를 비교한다.
 4. `.markdown`과 `.txt`를 차례로 확대한다. 각각 새 파일이 표시되고 `.txt`에는 보기 전환 버튼이 표시되지 않아야 한다. 오프라인 설치본의 로컬 자산이 같은 동작을 제공하는지 확인한다.
 
+목차 탐색은 첫 제목 `# Outline proof` 아래에 `## Repeated`와 `### Repeated`를 둔 문서로 확인한다. 각 제목 바로 다음에 `FIRST SECTION PROOF`, `SECOND SECTION PROOF`를 넣고, 두 구간 사이를 여러 화면 높이의 문단으로 채운다. Files에서 이 문서를 선택하고 **Expand**를 눌러 확대 창을 캡처한다. 왼쪽 영역을 잘라 `tests/assert_herdr_panel.py <capture.png> Repeated Repeated --crop <x> <y> <width> <height>`로 두 항목의 문서 순서를 확인하고 들여쓰기를 화면에서 비교한다. 각 항목을 눌러 해당 표식이 오른쪽에 보이는지 캡처를 비교한다. **Source**를 누르거나 제목 없는 Markdown을 열면 왼쪽 공간까지 내용이 표시되는지 확인한다.
+
 #### Windows 로컬과 SSH Linux의 대용량 파일
 
 1. 1 MiB에서 1바이트 모자란 파일, 정확히 1 MiB인 파일, 1바이트 초과한 파일, 8 MiB 파일, 32 MiB 파일을 만든다. 파일명에 0을 채운 8자리 바이트 수를 쓴다(예 `01048577.txt`). 첫 줄에는 `TOP SIZE PROOF`와 바이트 크기를, 마지막 줄에는 `END SIZE PROOF`와 바이트 크기를 넣는다. 64 KiB 경계를 UTF-8 한글 문자 중간에 둔 파일도 준비한다.

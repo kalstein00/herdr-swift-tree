@@ -10,6 +10,7 @@ const filename = document.querySelector("#filename");
 const status = document.querySelector("#state");
 const sourceView = document.querySelector("#editor");
 const documentView = document.querySelector("#document-view");
+const documentOutline = document.querySelector("#document-outline");
 const viewMode = document.querySelector("#view-mode");
 const showDocument = document.querySelector("#show-document");
 const showSource = document.querySelector("#show-source");
@@ -69,7 +70,7 @@ async function showMarkdown(request) {
   try {
     const { mountMarkdown } = await import("./markdown.js");
     if (current !== request) return;
-    request.renderedDocument = mountMarkdown(documentView, editor.state.doc.toString());
+    request.renderedDocument = mountMarkdown(documentView, documentOutline, editor.state.doc.toString());
     bridge.postMessage(`markdown:attached:${request.id}`);
     status.textContent = "Read-only";
   } catch {
