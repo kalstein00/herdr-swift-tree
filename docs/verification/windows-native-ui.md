@@ -236,6 +236,16 @@ Windows NTFS와 SSH Linux 모두 Windows Graphics Capture로 확대 창을 캡�
 
 넓은 확대 창에서 세로 구분선을 드래그하고 전후 너비를 캡처해 비교한다. **Source**를 열었다가 **Document**로 돌아오고, 다른 Markdown을 확대해 같은 너비를 확인한다. 확대 창의 오른쪽 테두리를 단계적으로 안쪽으로 끌어 목차 폭이 먼저 줄고, 더 좁아지면 목차와 구분선이 사라져 본문이 전체 폭을 쓰는지 확인한다. 창을 다시 넓히면 드래그한 너비로 돌아와야 한다. 목차가 숨겨진 상태에서 확대 창과 Herdr를 닫고 같은 프로필로 다시 시작한다. 확대 창을 다시 좁혔다 넓혀도 저장한 너비가 돌아오는지 비교한다. 구분선에 포커스를 두고 방향키를 눌러도 폭이 조절되는지 확인한다.
 
+#### HTML 확대 미리보기
+
+격리 창에 제목 `HTML RENDER PROOF`와 문단 `Formatted paragraph.`가 있는 `AProof.html`, 제목 `HTM RENDER PROOF`와 목록 항목 `List item proof`가 있는 `CProof.HTM`, 일반 텍스트 파일을 둔다. `CProof.HTM`에는 실행되면 본문을 `SCRIPT EXECUTED`로 바꾸는 스크립트도 넣는다.
+
+1. Files에서 `AProof.html`을 선택하고 **Expand**를 누른다. 확대 창을 Windows Graphics Capture로 캡처한다. `tests/assert_herdr_panel.py`에 헤더 영역과 `Document Source`를 넘기고, 본문 영역에는 `"HTML RENDER PROOF" "Formatted paragraph" --exclude "<p>"`를 적용한다. 수정 전에는 **Document** 단언에서 실패해야 한다. 수정 후에는 두 단언이 통과해야 한다.
+2. **Source**를 눌러 줄 번호와 제목·문단의 HTML 태그가 표시되는지 확인한다. **Document**로 돌아가고 `Esc`로 닫는다. 아래 Files 미리보기에는 원문이 표시돼야 한다.
+3. `CProof.HTM`을 확대한다. 헤더에서 `Document Source`, 본문에서 `"HTM RENDER PROOF" "List item" --exclude "SCRIPT EXECUTED"`를 확인한다. 이어서 일반 텍스트 파일을 확대해 **Document**와 **Source** 버튼 없이 원문이 표시되는지 확인한다.
+
+VS Code Explorer는 **Open in Integrated Browser**로 HTML을 연다. SwiftTree는 기존 **Expand** 안에서 정적 문서와 원문을 전환한다. [VS Code HTML 미리보기 구현](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/contrib/browserView/electron-browser/features/browserTabManagementFeatures.ts)
+
 #### Windows 로컬과 SSH Linux의 대용량 파일
 
 1. 1 MiB에서 1바이트 모자란 파일, 정확히 1 MiB인 파일, 1바이트 초과한 파일, 8 MiB 파일, 32 MiB 파일을 만든다. 파일명에 0을 채운 8자리 바이트 수를 쓴다(예 `01048577.txt`). 첫 줄에는 `TOP SIZE PROOF`와 바이트 크기를, 마지막 줄에는 `END SIZE PROOF`와 바이트 크기를 넣는다. 64 KiB 경계를 UTF-8 한글 문자 중간에 둔 파일도 준비한다.

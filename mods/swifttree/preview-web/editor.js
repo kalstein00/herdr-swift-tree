@@ -42,19 +42,19 @@ function editorState(text) {
 const editor = new EditorView({ parent: sourceView, state: editorState("") });
 let current;
 
-function setView(showMarkdown) {
-  sourceView.hidden = showMarkdown;
-  documentView.hidden = !showMarkdown;
-  documentView.inert = !showMarkdown;
-  current?.renderedDocument?.setVisible(showMarkdown);
-  showDocument.setAttribute("aria-pressed", showMarkdown);
-  showSource.setAttribute("aria-pressed", !showMarkdown);
-  if (showMarkdown) documentView.focus({ preventScroll: true });
+function setView(showRendered) {
+  sourceView.hidden = showRendered;
+  documentView.hidden = !showRendered;
+  documentView.inert = !showRendered;
+  current?.renderedMarkdown?.setVisible(showRendered);
+  showDocument.setAttribute("aria-pressed", showRendered);
+  showSource.setAttribute("aria-pressed", !showRendered);
+  if (showRendered) documentView.focus({ preventScroll: true });
   else editor.focus();
 }
 
 function resetDocument() {
-  current?.renderedDocument?.dispose();
+  current?.renderedMarkdown?.dispose();
   documentView.replaceChildren();
   documentView.scrollTop = 0;
 }
@@ -68,12 +68,18 @@ function acknowledgeViewLayout(request) {
 showDocument.addEventListener("click", () => setView(true));
 showSource.addEventListener("click", () => setView(false));
 
-async function showMarkdown(request) {
+async function renderDocument(request) {
   try {
-    const { mountMarkdown } = await import("./markdown.js");
-    if (current !== request) return;
-    request.renderedDocument = mountMarkdown(documentView, documentOutline, editor.state.doc.toString());
-    bridge.postMessage(`markdown:attached:${request.id}`);
+    if (request.markdown) {
+      const { mountMarkdown } = await import("./markdown.js");
+      if (current !== request) return;
+      request.renderedMarkdown = mountMarkdown(documentView, documentOutline, editor.state.doc.toString());
+      bridge.postMessage(`markdown:attached:${request.id}`);
+    } else {
+      const { mountHtml } = await import("./html-preview.js");
+      if (current !== request) return;
+      mountHtml(documentView, editor.state.doc.toString());
+    }
     status.textContent = "Read-only";
   } catch {
     if (current !== request) return;
@@ -107,16 +113,17 @@ bridge.addEventListener("message", ({ data }) => {
       current = {
         id: data.id,
         markdown: data.markdown,
+        html: /\.html?$/i.test(data.name),
         prefixEndsInCR: data.text.endsWith("\r"),
         parts: [],
       };
-      viewMode.hidden = !current.markdown;
+      viewMode.hidden = !(current.markdown || current.html);
       sourceView.hidden = false;
       editor.setState(editorState(data.text));
       editor.scrollDOM.scrollTop = 0;
       editor.scrollDOM.scrollLeft = 0;
       editor.dispatch({ effects: EditorView.scrollIntoView(0, { y: "start", x: "start" }) });
-      setView(current.markdown);
+      setView(!viewMode.hidden);
       acknowledgeViewLayout(current);
       void showLanguage(data.name, current);
       break;
@@ -129,9 +136,9 @@ bridge.addEventListener("message", ({ data }) => {
       current.parts.length = 0;
       if (current.prefixEndsInCR && tail.startsWith("\n")) tail = tail.slice(1);
       if (tail) editor.dispatch({ changes: { from: editor.state.doc.length, insert: tail }, annotations: sourceUpdate.of(true) });
-      if (current.markdown) {
+      if (current.markdown || current.html) {
         status.textContent = "Rendering document…";
-        void showMarkdown(current);
+        void renderDocument(current);
       } else {
         status.textContent = "Read-only";
       }
