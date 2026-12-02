@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { collectLinuxFiles, matchFilenameBatches } from "../mods/swifttree/file-search.js";
+import { collectLinuxFiles, matchFilenameBatches, matchingFiles } from "../mods/swifttree/file-search.js";
+import { resultLimit } from "../mods/swifttree/filename-matcher.js";
+import { readRecentFiles } from "../mods/swifttree/recent-files.js";
 
 const source = await readFile(new URL("../mods/swifttree/file-search-view.js", import.meta.url), "utf8");
 
 function loadView(bindings) {
+  bindings = { readRecentFiles, matchingFiles, resultLimit, ...bindings };
   const body = source.replace(/^import .*;\r?$/gm, "").replace(/^export /gm, "");
   return new Function(...Object.keys(bindings), body + "\nreturn FileSearchView;")(...Object.values(bindings));
 }
@@ -52,6 +55,31 @@ test("typing a newer query cancels a long ranking pass before it can publish", (
   finish();
   assert.deepEqual(publications.filter(rows => rows.length), [["CurrentQuery.ts"]]);
   assert.deepEqual(view.rows.map(({ file }) => file.name), ["CurrentQuery.ts"]);
+});
+
+test("Enter can open a recent file with a blank query before the listing responds", async () => {
+  const root = { key: "ssh-history", folder: "/fixture", machine: "fixture" };
+  const file = { name: "Proof.txt", path: "/fixture/Alpha/Proof.txt", folder: "Alpha" };
+  const flight = Promise.withResolvers();
+  const handlers = {};
+  const input = { value: () => "", on: (event, handler) => { handlers[event] = handler; }, focus() {} };
+  const access = { waitForSearchCleanup() {}, close() {} };
+  let load;
+  const FileSearchView = loadView({
+    ...pickerElements(), InputState: { new: () => input }, shared: () => null, matchFilenameBatches,
+    createDirectoryAccess: () => access, collectLinuxFiles: () => flight.promise,
+    readRecentFiles: () => [file],
+  });
+  const { cx } = rankingContext(() => {});
+  cx.spawn = callback => { load = callback(cx); };
+  const picker = new FileSearchView("picker", () => root, cx);
+  const opened = [];
+  picker.open = selected => opened.push(selected);
+  picker.render(cx);
+  handlers.submit();
+  flight.resolve([]);
+  await load;
+  assert.deepEqual(opened, [file]);
 });
 
 test("the completed SSH refresh prevents an older pass from publishing a renamed file", async () => {

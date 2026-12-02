@@ -2,7 +2,9 @@ import { div } from "gpui-kit";
 import { h_flex, Input, InputState, v_flex } from "gpui-base";
 import { appHome, closeOverlay, exec, layout, run, setShared, shared, theme } from "herdr";
 import { createDirectoryAccess } from "./directory-access.js";
-import { collectLinuxFiles, collectLocalLinuxFiles, collectWindowsFiles, matchFilenameBatches, windowsGitSearchScope } from "./file-search.js";
+import { collectLinuxFiles, collectLocalLinuxFiles, collectWindowsFiles, matchFilenameBatches, matchingFiles, windowsGitSearchScope } from "./file-search.js";
+import { resultLimit } from "./filename-matcher.js";
+import { readRecentFiles } from "./recent-files.js";
 import { readWindowsDirectory, windowsHelperPath } from "./windows-directory.js";
 
 export const searchSelectionKey = "swifttree-file-search-selection";
@@ -72,12 +74,22 @@ export class FileSearchView {
 
   refresh(cx) {
     const query = this.input.value();
+    const recent = this.recent ?? [];
+    if (!query.trim()) {
+      this.setRows(recent.map(file => ({ file, hits: [] })));
+      return;
+    }
     if (this.matchJob) {
       // Partial pages only add files. Finish ranking the current snapshot so
       // results can appear during enumeration, then catch up to the latest page.
       this.matchPending = true;
       return;
     }
+    const historyMatches = this.loading && recent.length
+      ? new Map(matchingFiles(recent, query).map(row => [row.file.path, row]))
+      : new Map();
+    const recentRows = recent.flatMap(file => historyMatches.has(file.path) ? [historyMatches.get(file.path)] : []);
+    if (!this.rows.length && recentRows.length) this.setRows(recentRows);
     const job = matchFilenameBatches(this.files, query);
     this.matchJob = job;
     const advance = (cx, notify) => {
@@ -89,7 +101,9 @@ export class FileSearchView {
         return;
       }
       this.matchJob = null;
-      this.setRows(step.value);
+      this.setRows(recentRows.length
+        ? [...recentRows, ...step.value.filter(({ file }) => !historyMatches.has(file.path))].slice(0, resultLimit)
+        : step.value);
       if (notify) cx.notify();
       if (this.matchPending) {
         this.matchPending = false;
@@ -142,10 +156,11 @@ export class FileSearchView {
     this.root = root;
     const cached = root?.machine && lastLinuxFileList?.key === root.key ? lastLinuxFileList.files : null;
     this.files = cached ?? [];
+    this.recent = root ? readRecentFiles(root, shared) : [];
     this.selectedPath = null;
     this.failed = false;
-    this.refresh(cx);
     this.loading = Boolean(root);
+    this.refresh(cx);
     if (!this.loading) return;
     const current = () => this.root === root && this.resolveRoot()?.key === root.key;
     cx.spawn(async cx => {
@@ -193,6 +208,10 @@ export class FileSearchView {
         finishSearch?.(current() ? outcome : "cancelled");
         if (current()) {
           this.loading = false;
+          if (!this.failed) {
+            this.cancelMatching();
+            this.refresh(cx);
+          }
           cx.notify();
         }
         if (root.machine) await access?.waitForSearchCleanup();
@@ -235,8 +254,8 @@ export class FileSearchView {
       })
       .child(Input.new(this.input).w_full().h(36).px(9).border_1().border_color(colors.input)
         .rounded(5).text_color(colors.foreground));
-    if (!this.input.value().trim()) return panel;
     if (!this.rows.length) {
+      if (!this.input.value().trim()) return panel;
       const message = this.loading || this.matchJob ? "Searching filenames…" :
         this.failed ? "Could not read the file list" : "No matching files";
       return panel.child(div().px(9).py(5).text_color(colors.muted).child(message));

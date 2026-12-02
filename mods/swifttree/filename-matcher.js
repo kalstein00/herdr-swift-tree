@@ -1,4 +1,4 @@
-const resultLimit = 512;
+export const resultLimit = 512;
 const indexedFiles = new WeakMap();
 const ascii = /^[\x00-\x7f]*$/;
 const lower = /\p{Ll}/u;

@@ -6,6 +6,7 @@ import { createDirectoryAccess } from "./directory-access.js";
 import { FileSearchView, contentSearchRequest, filenameReturnTarget, filesVisible, revealFiles, searchSelectionKey } from "./file-search-view.js";
 import { readLinuxDirectory } from "./linux-directory.js";
 import { createLinuxPreview } from "./linux-preview.js";
+import { recordRecentFile } from "./recent-files.js";
 import { readLinuxMachineState, readLinuxWatch, reconcileLinuxWatch } from "./linux-watch.js";
 import { flushSshFilenameDiagnostics, recordSshDiagnostic } from "./ssh-diagnostics.js";
 import { SshDiagnosticsView } from "./ssh-diagnostics-view.js";
@@ -719,6 +720,9 @@ export default class SwiftTree extends View {
         }
       }
       if (request.status === null) this.lastPreview = request;
+      if (request.status === null || request.status === "Empty file") {
+        recordRecentFile({ machine, folder: request.resourceRoot }, entry.path, shared, setShared);
+      }
       this.previewRequest = null;
       cx.notify();
     });
