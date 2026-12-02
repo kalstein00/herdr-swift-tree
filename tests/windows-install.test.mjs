@@ -46,6 +46,10 @@ test("a window reply timeout keeps the installation ready for manual layout sele
   assert.equal(keys["layout:swifttree"]["ctrl-p"], "swifttree.search-filenames");
   const matcher = await readFile(join(home, "mods", "swifttree", "filename-matcher.js"));
   assert.deepEqual(matcher, await readFile(new URL("../mods/swifttree/filename-matcher.js", import.meta.url)));
+  for (const name of ["linux-directory-access.js", "linux-preview.js", "linux-remote-preview.js"]) {
+    const installedScript = await readFile(join(home, "mods", "swifttree", name));
+    assert.deepEqual(installedScript, await readFile(new URL(`../mods/swifttree/${name}`, import.meta.url)));
+  }
   assert.ok((await readdir(join(home, "mods", "swifttree"))).includes("swifttree-windows.exe"));
   assert.ok(!(await readdir(home)).some(name => name.startsWith(".swifttree-install-")));
 });

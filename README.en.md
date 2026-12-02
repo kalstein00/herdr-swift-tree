@@ -30,6 +30,8 @@ python3 scripts/install-swifttree-linux.py
 
 Use `--herdr-app` or `--app-home` to select a different executable or profile. In a local space using the **Swifttree** layout, use `Ctrl+P` to find files by name and `Ctrl+Shift+F` to search contents. The selected file or matching line opens below the results in Files. Scroll to read up to the first 64 KiB. Selecting a match further into the file shows the lines around it.
 
+After adding an SSH Linux machine to Herdr on Linux, use the same shortcuts in its remote space. The remote machine needs Herdr Core and `rg`. When the terminal changes folders, existing content results still open from the search root shown when the search began. Select **Search Current Folder** to search the new folder.
+
 ### Show the Files button
 
 The message `SwiftTree is installed. Herdr reports that the Swifttree layout is active.` confirms installation and layout activation. The button in the upper-right corner follows Herdr's panel settings. To show it:

@@ -30,6 +30,8 @@ python3 scripts/install-swifttree-linux.py
 
 다른 실행 파일이나 프로필은 `--herdr-app`과 `--app-home`으로 지정합니다. **Swifttree** 레이아웃의 로컬 space에서 `Ctrl+P`로 파일을 이름으로 찾고 `Ctrl+Shift+F`로 내용 검색을 엽니다. 선택한 파일이나 일치 줄은 Files 패널 하단에 표시됩니다. 긴 파일의 시작 부분에서 아래로 스크롤하면 최대 64 KiB까지 이어서 읽을 수 있고, 내용 검색에서 선택한 일치는 파일 뒤쪽에 있어도 주변 줄을 표시합니다.
 
+Linux용 Herdr에 SSH Linux 머신을 추가한 뒤 원격 space에서도 두 단축키를 사용할 수 있습니다. 원격 머신에는 Herdr Core와 `rg`가 필요합니다. 내용 검색을 시작한 뒤 터미널 폴더를 바꿔도 기존 결과는 처음 표시된 검색 루트에서 열립니다. 새 폴더를 대상으로 바꾸려면 **Search Current Folder**를 누릅니다.
+
 ### 설치 후 Files 버튼 확인
 
 `SwiftTree is installed. Herdr reports that the Swifttree layout is active.`는 설치가 끝나고 Herdr가 **Swifttree** 레이아웃을 사용 중이라는 뜻입니다. 오른쪽 위 **Files** 버튼은 Herdr의 패널 설정을 따릅니다. 버튼이 보이지 않으면 재설치할 필요 없이 다음과 같이 켤 수 있습니다.

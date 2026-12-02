@@ -65,11 +65,12 @@ function compareNames(left, right) {
   return leftParts.length - rightParts.length || left.length - right.length || left.localeCompare(right);
 }
 
-export async function readLinuxDirectory(exec, appHome, folder, machine, access, ancestors = "") {
+export async function readLinuxDirectory(exec, appHome, folder, machine, access, ancestors = "", native = !machine) {
   if (!folder.startsWith("/")) return { status: "failed" };
   try {
-    if (!machine) {
-      const { code, stdout } = await exec("sh", ["-c", listFolder, "swifttree", folder, ancestors]);
+    if (native) {
+      const args = ["-c", listFolder, "swifttree", folder, ancestors];
+      const { code, stdout } = await exec("sh", args, machine ? { on: machine } : undefined);
       if (code === 43) return { status: "denied" };
       if (code === 44) return { status: "missing" };
       if (code === 45) return { status: "cycle" };

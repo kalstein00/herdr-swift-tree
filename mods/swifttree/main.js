@@ -99,7 +99,7 @@ function resolveRoot(space, chosenFolder) {
 
 function readDirectory(machine, folder, reason, access, ancestors) {
   return machine || linuxClient
-    ? readLinuxDirectory(exec, appHome(), folder, machine, access, ancestors)
+    ? readLinuxDirectory(exec, appHome(), folder, machine, access, ancestors, linuxClient)
     : readWindowsDirectory(exec, appHome(), folder, reason, access, ancestors);
 }
 

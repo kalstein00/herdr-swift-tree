@@ -224,25 +224,36 @@ function linuxSearchPath(prefix, relative) {
   return { name, path: prefix + relative, folder: components.join("/") };
 }
 
-export async function collectLocalLinuxFiles(exec, root, current, publish) {
-  const cleanups = new Map();
-  const access = {
-    prepareSearchListing(_machine, scratch, [command, ...args], [cleanup, ...cleanupArgs]) {
-      cleanups.set(scratch, [cleanup, cleanupArgs]);
-      return exec(command, args);
+export function createLinuxFileListingAccess(exec) {
+  const listings = new Map();
+  const cleanups = new Set();
+  return {
+    prepareSearchListing(machine, scratch, [command, ...args], [cleanup, ...cleanupArgs]) {
+      const options = machine ? { on: machine } : undefined;
+      listings.set(scratch, [cleanup, cleanupArgs, options]);
+      return exec(command, args, options);
     },
-    readSearchPage(_machine, path) {
-      return exec("cat", ["--", path]);
+    readSearchPage(machine, path) {
+      return exec("cat", ["--", path], machine ? { on: machine } : undefined);
     },
     releaseSearchListing(scratch) {
-      const [command, args] = cleanups.get(scratch);
-      cleanups.set(scratch, exec(command, args).catch(() => {}));
+      const request = listings.get(scratch);
+      if (!request) return;
+      listings.delete(scratch);
+      const cleanup = exec(...request).catch(() => {});
+      cleanups.add(cleanup);
+      void cleanup.then(() => cleanups.delete(cleanup));
     },
+    waitForSearchCleanup: () => Promise.allSettled(cleanups),
   };
+}
+
+export async function collectLocalLinuxFiles(exec, root, current, publish) {
+  const access = createLinuxFileListingAccess(exec);
   try {
     return await collectLinuxFiles(access, root, null, current, publish);
   } finally {
-    await Promise.allSettled(cleanups.values());
+    await access.waitForSearchCleanup();
   }
 }
 

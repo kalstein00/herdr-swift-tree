@@ -1,4 +1,5 @@
-import { exec, layout, setShared, shared } from "herdr";
+import { exec, hc, layout, setShared, shared } from "herdr";
+import { createLinuxDirectoryAccess } from "./linux-directory-access.js";
 import { connectWindowsEndpoint, connectWindowsService, readWindowsMessages, windowsServiceStartupTimeout } from "./windows-watch-connection.js";
 import { recordSshCoreConnection, recordSshDiagnostic, sshDiagnosticsRecording } from "./ssh-diagnostics.js";
 
@@ -38,6 +39,7 @@ async function connectShared(current, cx) {
 }
 
 export function createDirectoryAccess(cx, role) {
+  if (globalThis.process?.platform === "linux") return createLinuxDirectoryAccess(exec, hc);
   const owner = role === "warmup";
   const client = Math.random().toString(36).slice(2, 12);
   let nextRequest = 0;

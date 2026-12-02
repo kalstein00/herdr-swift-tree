@@ -166,7 +166,7 @@ export class FileSearchView {
         access = createDirectoryAccess(cx);
         this.access = access;
         if (root.machine) {
-          finishSearch = access.beginFilenameSearch();
+          finishSearch = access.beginFilenameSearch?.();
           const files = await collectLinuxFiles(access, root.folder, root.machine, current, files => {
             if (!cached?.length) return showFiles(files);
             const paths = new Set(files.map(file => file.path));

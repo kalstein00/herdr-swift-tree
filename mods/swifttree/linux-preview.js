@@ -1,6 +1,9 @@
+import { createLinuxRemotePreview } from "./linux-remote-preview.js";
+
 export function createLinuxPreview(exec, home) {
+  const remote = createLinuxRemotePreview(exec);
   async function read(action, path, machine, version, args, current = () => true) {
-    if (machine || !current()) return null;
+    if (!current()) return null;
     try {
       const reply = await exec("python3", [
         home + "/mods/swifttree/linux-preview.py",
@@ -13,12 +16,14 @@ export function createLinuxPreview(exec, home) {
   }
   return {
     read(path, machine) {
-      return read("page", path, machine, null, [0]);
+      return this.readPage(path, machine, 0, null);
     },
-    readPage(path, machine, offset, version, current) {
+    readPage(path, machine, offset, version, current = () => true) {
+      if (machine) return remote.readPage(path, machine, offset, version, current);
       return read("page", path, machine, version, [offset], current);
     },
     readMatch(file, current) {
+      if (file.machine) return remote.readMatch(file, current);
       return read("match", file.path, file.machine, file.version, [file.line, file.column], current);
     },
   };
