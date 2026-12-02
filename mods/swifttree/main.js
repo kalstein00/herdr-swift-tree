@@ -655,7 +655,8 @@ export default class SwiftTree extends View {
       return;
     }
     this.windowsPreview.hide();
-    const request = { name: entry.name, path: entry.path, machine, searchRoot, status: "Loading preview…" };
+    const request = { name: entry.name, path: entry.path, machine, searchRoot,
+      resourceRoot: searchRoot?.folder ?? root.path, status: "Loading preview…" };
     this.preview = request;
     this.previewRequest = request;
     this.previewEditor ??= EditorState.new({ readonly: true, line_numbers: false, folding: false, soft_wrap: true });

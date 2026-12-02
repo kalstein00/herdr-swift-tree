@@ -34,10 +34,10 @@ $architecture = switch ($processor) {
     x86 { 'x86' }
     default { throw 'Unknown Windows processor architecture for the WebView2 loader.' }
 }
-$previewSources = @('windows-preview-host.cs', 'windows-preview-file.cs', 'linux-preview-file.cs', 'preview-text.cs',
+$previewSources = @('windows-preview-host.cs', 'windows-html-preview.cs', 'windows-preview-file.cs', 'linux-preview-file.cs', 'preview-text.cs',
     'linux-preview-connection.cs', 'windows-preview-endpoint.cs', 'windows-local-service.cs', 'windows-core-process.cs', 'windows-core-bridge.cs') |
     ForEach-Object { Join-Path $source $_ }
-$previewReferences = $windowsReferences + (@('System.Drawing.dll', 'System.Windows.Forms.dll') |
+$previewReferences = $windowsReferences + (@('System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Web.dll') |
     ForEach-Object { "/reference:$(Join-Path $framework $_)" })
 foreach ($name in @('Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll')) {
     $assembly = Join-Path $sdk $name

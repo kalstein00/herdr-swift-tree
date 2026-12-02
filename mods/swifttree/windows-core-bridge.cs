@@ -20,13 +20,15 @@ internal sealed class SwiftTreeWindowsCoreBridge : IDisposable
         this.findExecutable = findExecutable;
     }
 
-    public CoreResult Execute(string machine, string[] argv, int timeout, bool dedicated = false)
+    public CoreResult Execute(string machine, string[] argv, int timeout, bool dedicated = false,
+                              CancellationToken cancellation = default(CancellationToken))
     {
-        if (!dedicated) slots.Wait();
+        if (!dedicated) slots.Wait(cancellation);
         Connection connection = null;
         bool reusable = false;
         try
         {
+            cancellation.ThrowIfCancellationRequested();
             lock (gate)
             {
                 if (disposed) return null;

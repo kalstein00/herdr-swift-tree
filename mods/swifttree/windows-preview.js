@@ -79,7 +79,7 @@ export function createWindowsPreview(cx) {
     },
     open(file, current) {
       return request({ action: "open", name: file.name, path: file.path, version: file.version,
-        prefixHash: file.prefixHash, machine: file.machine }, current);
+        prefixHash: file.prefixHash, machine: file.machine, resourceRoot: file.resourceRoot }, current);
     },
     hide() {
       if (startup) void send({ action: "hide" });

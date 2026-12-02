@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 
 internal sealed class SwiftTreeLinuxPreviewFile : ISwiftTreePreviewFile
 {
@@ -12,9 +13,22 @@ internal sealed class SwiftTreeLinuxPreviewFile : ISwiftTreePreviewFile
     private static readonly string ReadScript = @"
 export LC_ALL=C TZ=UTC
 file_version() { stat -L -c '%d|%i|%s|%y|%z' -- ""$1""; }
+if [ -n ""$7"" ]; then
+    root=$(realpath -e -- ""$7"" && printf .) || exit 44
+    target=$(realpath -e -- ""$1"" && printf .) || exit 44
+    root=${root%??}
+    target=${target%??}
+    case ""$target"" in ""${root%/}/""*) ;; *) exit 44 ;; esac
+    set -- ""$target"" ""$2"" ""$3"" ""$4"" ""$5"" ""$6"" ""$7""
+fi
 [ -f ""$1"" ] || exit 44
 exec 3< ""$1""
 fd=/proc/$$/fd/3
+if [ -n ""$7"" ]; then
+    opened=$(readlink -- ""$fd"" && printf .) || exit 44
+    opened=${opened%??}
+    [ ""$opened"" = ""$1"" ] || exit 44
+fi
 [ -f ""$fd"" ] || exit 44
 version=$(file_version ""$fd"") || exit 44
 [ -z ""$4"" ] || [ ""$version"" = ""$4"" ] || exit 46
@@ -92,6 +106,34 @@ fi
         Read(core, machine, path, 0, 0, version);
     }
 
+    public static Stream OpenBrowserResource(SwiftTreeWindowsCoreBridge core, string machine, string root, string path,
+                                             CancellationToken cancellation)
+    {
+        const int MaximumResourceBytes = 16 * 1024 * 1024;
+        cancellation.ThrowIfCancellationRequested();
+        var range = Read(core, machine, path, 0, RangeBytes, null, root: root, cancellation: cancellation);
+        if (range.Length > MaximumResourceBytes) return null;
+        var content = new MemoryStream((int)range.Length);
+        try
+        {
+            while (true)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                content.Write(range.Payload, range.Start, range.Count);
+                if (content.Length == range.Length) break;
+                range = Read(core, machine, path, content.Length, RangeBytes, range.Version,
+                    root: root, cancellation: cancellation);
+            }
+            content.Position = 0;
+            return content;
+        }
+        catch
+        {
+            content.Dispose();
+            throw;
+        }
+    }
+
     public void Dispose()
     {
         if (connection != null) connection.Dispose();
@@ -99,12 +141,14 @@ fi
     }
 
     private static Range Read(SwiftTreeWindowsCoreBridge core, string machine, string path,
-                              long offset, int limit, string expected, SwiftTreeLinuxPreviewConnection connection = null)
+                              long offset, int limit, string expected, SwiftTreeLinuxPreviewConnection connection = null,
+                              string root = null, CancellationToken cancellation = default(CancellationToken))
     {
         if (String.IsNullOrEmpty(path) || path[0] != '/') throw new IOException("Invalid remote preview path.");
         var result = core.Execute(machine, new[] { "sh", "-c", ReadScript, "swifttree-preview",
             path, offset.ToString(CultureInfo.InvariantCulture), limit.ToString(CultureInfo.InvariantCulture),
-            expected ?? "", connection == null ? "" : connection.Pid, connection == null ? "" : connection.Token }, RangeTimeout);
+            expected ?? "", connection == null ? "" : connection.Pid, connection == null ? "" : connection.Token,
+            root ?? "" }, RangeTimeout, cancellation: cancellation);
         if (result == null || result.code == null || result.timed_out || result.code == 47)
             throw new SwiftTreeLinuxPreviewException("SSH preview connection unavailable or timed out. Reopen the file to try again.");
         if (result.code == 46)

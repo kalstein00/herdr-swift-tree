@@ -29,6 +29,7 @@ internal sealed class SwiftTreePreviewHost : Form
     private readonly Timer ownerTimer = new Timer { Interval = 250 };
     private IntPtr ownerWindow;
     private Request opened;
+    private SwiftTreeHtmlPreview html;
     private int generation;
     private bool ready;
     private bool unavailable;
@@ -111,7 +112,9 @@ internal sealed class SwiftTreePreviewHost : Form
             core.Settings.AreDevToolsEnabled = false;
             core.Settings.AreDefaultScriptDialogsEnabled = false;
             core.Settings.IsZoomControlEnabled = false;
+            core.Settings.AreHostObjectsAllowed = false;
             core.NavigationStarting += (s, e) => e.Cancel = e.Uri != PageAddress;
+            core.FrameNavigationStarting += (s, e) => e.Cancel = html == null || !html.Owns(e.Uri);
             core.NewWindowRequested += (s, e) => e.Handled = true;
             core.DownloadStarting += (s, e) => e.Cancel = true;
             core.PermissionRequested += (s, e) => e.State = CoreWebView2PermissionState.Deny;
@@ -120,6 +123,9 @@ internal sealed class SwiftTreePreviewHost : Form
             core.SetVirtualHostNameToFolderMapping(WebHost,
                 Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "site"), CoreWebView2HostResourceAccessKind.Deny);
             core.WebMessageReceived += WebMessageReceived;
+            core.AddWebResourceRequestedFilter(SwiftTreeHtmlPreview.Filter, CoreWebView2WebResourceContext.All,
+                CoreWebView2WebResourceRequestSourceKinds.All);
+            core.WebResourceRequested += ServeHtmlResource;
             core.Navigate(PageAddress);
         }
         catch (Exception) { if (!exiting) WebViewFailed(); }
@@ -251,6 +257,7 @@ internal sealed class SwiftTreePreviewHost : Form
         unavailable = true;
         ready = false;
         ++generation;
+        RetireHtml();
         Trace("prewarm/unavailable");
         ShowStatus("Could not start the WebView2 preview.");
     }
@@ -356,6 +363,7 @@ internal sealed class SwiftTreePreviewHost : Form
             ownerWindow = window;
         }
         opened = request;
+        RetireHtml();
         ++generation;
         Trace(ready ? "show/ready" : "show/warming");
         ShowStatus(unavailable ? "Could not start the WebView2 preview." : "Loading preview…");
@@ -387,24 +395,70 @@ internal sealed class SwiftTreePreviewHost : Form
                     return prefix;
                 });
                 if (revision != generation) return;
-                Post(new { action = "begin", id = revision, name = request.name, markdown = request.IsMarkdown, text = text });
+                var browserDocument = request.IsHtml
+                    ? new SwiftTreeHtmlPreview(core, request.machine, request.path, request.resourceRoot) : null;
+                var htmlSource = browserDocument == null ? null : new StringBuilder(text);
+                html = browserDocument;
+                Post(new { action = "begin", id = revision, name = request.name, markdown = request.IsMarkdown,
+                    html = browserDocument == null ? null : browserDocument.Address, text = text });
                 Trace("document/prefix");
                 int rangeBytes = request.machine == null ? SwiftTreePreviewText.RangeBytes : SwiftTreeLinuxPreviewFile.RangeBytes;
                 while (!file.AtEnd)
                 {
                     string part = await Task.Run(() => file.ReadRange(rangeBytes));
                     if (revision != generation) return;
+                    if (htmlSource != null) htmlSource.Append(part);
                     Post(new { action = "append", id = revision, text = part });
                 }
                 await Task.Run(() => file.VerifyCompletion(request.path));
                 if (revision == generation)
                 {
+                    if (browserDocument != null) browserDocument.SetSource(htmlSource.ToString());
                     Post(new { action = "complete", id = revision });
                     Trace("document/complete");
                 }
             }
         }
         catch (Exception error) { DocumentFailed(request, revision, error); }
+    }
+
+    private async void ServeHtmlResource(object sender, CoreWebView2WebResourceRequestedEventArgs args)
+    {
+        var browser = (CoreWebView2)sender;
+        var document = html;
+        string address = args.Request.Uri;
+        if (document == null || !document.Owns(address) || args.Request.Method != "GET")
+        {
+            args.Response = browser.Environment.CreateWebResourceResponse(null, 404, "Not Found", "");
+            return;
+        }
+        var deferral = args.GetDeferral();
+        SwiftTreeHtmlPreview.Resource resource = null;
+        try
+        {
+            resource = await Task.Run(() => document.Open(address));
+            if (exiting) return;
+            if (resource == null || html != document)
+                args.Response = browser.Environment.CreateWebResourceResponse(null, 404, "Not Found", "");
+            else
+            {
+                args.Response = browser.Environment.CreateWebResourceResponse(resource.Content, 200, "OK",
+                    document.ResponseHeaders(resource.MediaType, PageAddress));
+                resource = null; // WebView2 reads the stream after the deferral completes.
+            }
+        }
+        finally
+        {
+            if (resource != null) resource.Content.Dispose();
+            deferral.Complete();
+        }
+    }
+
+    private void RetireHtml()
+    {
+        if (html == null) return;
+        html.Retire();
+        html = null;
     }
 
     private ISwiftTreePreviewFile OpenFile(Request request, bool prefixOnly)
@@ -424,6 +478,7 @@ internal sealed class SwiftTreePreviewHost : Form
     {
         if (revision != generation) return;
         ++generation;
+        RetireHtml();
         string message = request.machine == null ? "Preview unavailable. Reopen the file to try again."
             : "Could not read the remote file. Reopen it to try again.";
         if (error is SwiftTreeLinuxPreviewException) message = error.Message;
@@ -449,6 +504,7 @@ internal sealed class SwiftTreePreviewHost : Form
         Trace("hide");
         ++generation;
         opened = null;
+        RetireHtml();
         if (ownerWindow != IntPtr.Zero) EnableWindow(ownerWindow, true);
         Hide();
         if (ownerWindow != IntPtr.Zero) SetForegroundWindow(ownerWindow);
@@ -531,7 +587,16 @@ internal sealed class SwiftTreePreviewHost : Form
         public int line { get; set; }
         public int column { get; set; }
         public string path { get; set; }
+        public string resourceRoot { get; set; }
         public string name { get; set; }
+        public bool IsHtml
+        {
+            get
+            {
+                return name != null && (name.EndsWith(".html", StringComparison.OrdinalIgnoreCase)
+                    || name.EndsWith(".htm", StringComparison.OrdinalIgnoreCase));
+            }
+        }
         public bool IsMarkdown
         {
             get

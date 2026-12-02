@@ -238,13 +238,14 @@ Windows NTFS와 SSH Linux 모두 Windows Graphics Capture로 확대 창을 캡�
 
 #### HTML 확대 미리보기
 
-격리 창에 제목 `HTML RENDER PROOF`와 문단 `Formatted paragraph.`가 있는 `AProof.html`, 제목 `HTM RENDER PROOF`와 목록 항목 `List item proof`가 있는 `CProof.HTM`, 일반 텍스트 파일을 둔다. `CProof.HTM`에는 실행되면 본문을 `SCRIPT EXECUTED`로 바꾸는 스크립트도 넣는다.
+격리 창에 제목 `HTML BROWSER PROOF`가 있는 `AProof.html`을 둔다. 상대 경로 `assets/proof.css`는 제목 뒤에 `CSS READY`를 붙이고, `assets/proof.svg`는 그림 안에 `IMAGE READY`를 그리며, `assets/proof.js`는 본문에 `JAVASCRIPT READY`를 추가한다. 대문자 확장자 `CProof.HTM`과 일반 텍스트 파일도 둔다.
 
-1. Files에서 `AProof.html`을 선택하고 **Expand**를 누른다. 확대 창을 Windows Graphics Capture로 캡처한다. `tests/assert_herdr_panel.py`에 헤더 영역과 `Document Source`를 넘기고, 본문 영역에는 `"HTML RENDER PROOF" "Formatted paragraph" --exclude "<p>"`를 적용한다. 수정 전에는 **Document** 단언에서 실패해야 한다. 수정 후에는 두 단언이 통과해야 한다.
-2. **Source**를 눌러 줄 번호와 제목·문단의 HTML 태그가 표시되는지 확인한다. **Document**로 돌아가고 `Esc`로 닫는다. 아래 Files 미리보기에는 원문이 표시돼야 한다.
-3. `CProof.HTM`을 확대한다. 헤더에서 `Document Source`, 본문에서 `"HTM RENDER PROOF" "List item" --exclude "SCRIPT EXECUTED"`를 확인한다. 이어서 일반 텍스트 파일을 확대해 **Document**와 **Source** 버튼 없이 원문이 표시되는지 확인한다.
+1. Files에서 `AProof.html`을 선택하고 **Expand**를 누른 뒤 확대 창을 Windows Graphics Capture로 캡처한다. `tests/assert_herdr_panel.py`에 캡처의 본문 영역과 `"HTML BROWSER PROOF" "CSS READY" "IMAGE READY" "JAVASCRIPT READY"`를 넘긴다. 정적 미리보기에서는 `CSS READY` 단언이 실패해야 한다. 브라우저 미리보기에서는 모두 통과해야 한다.
+2. **Source**를 눌러 줄 번호와 상대 경로가 포함된 HTML 원문을 확인한다. **Document**로 돌아가 같은 페이지가 표시되는지 확인하고 `Esc`로 닫는다. 아래 Files 미리보기에는 원문이 표시돼야 한다.
+3. `CProof.HTM`에서 인라인 스크립트의 결과를 확인한다. 일반 텍스트에는 보기 전환 버튼이 없어야 한다. SSH에서도 같은 HTML과 리소스를 열어 같은 결과를 확인한다.
+4. HTML을 하위 폴더에 두고 리소스 경로를 `../assets/...`로 바꾼다. 탐색 루트 안의 상위 폴더에 있는 리소스도 표시되는지 확인한다.
 
-VS Code Explorer는 **Open in Integrated Browser**로 HTML을 연다. SwiftTree는 기존 **Expand** 안에서 정적 문서와 원문을 전환한다. [VS Code HTML 미리보기 구현](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/contrib/browserView/electron-browser/features/browserTabManagementFeatures.ts)
+VS Code Explorer는 **Open in Integrated Browser**로 HTML을 연다. SwiftTree는 기존 **Expand** 안에서 브라우저 화면과 원문을 전환하며 현재 탐색 또는 검색 루트 안의 리소스를 제공한다. [VS Code HTML 미리보기 구현](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/contrib/browserView/electron-browser/features/browserTabManagementFeatures.ts)
 
 #### Windows 로컬과 SSH Linux의 대용량 파일
 

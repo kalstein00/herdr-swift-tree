@@ -76,9 +76,12 @@ async function renderDocument(request) {
       request.renderedMarkdown = mountMarkdown(documentView, documentOutline, editor.state.doc.toString());
       bridge.postMessage(`markdown:attached:${request.id}`);
     } else {
-      const { mountHtml } = await import("./html-preview.js");
-      if (current !== request) return;
-      mountHtml(documentView, editor.state.doc.toString());
+      const frame = document.createElement("iframe");
+      frame.className = "html-preview";
+      frame.title = "HTML document";
+      frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
+      frame.src = request.html;
+      documentView.append(frame);
     }
     status.textContent = "Read-only";
   } catch {
@@ -113,7 +116,7 @@ bridge.addEventListener("message", ({ data }) => {
       current = {
         id: data.id,
         markdown: data.markdown,
-        html: /\.html?$/i.test(data.name),
+        html: data.html,
         prefixEndsInCR: data.text.endsWith("\r"),
         parts: [],
       };
