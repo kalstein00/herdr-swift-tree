@@ -5,6 +5,7 @@ export function createLinuxDirectoryAccess(exec, hc) {
   let closed = false;
   return {
     ...access,
+    exec,
     watch: exec,
     async machines() {
       if (closed) return null;

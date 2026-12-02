@@ -1,6 +1,6 @@
 import { div } from "gpui-kit";
 import { Button, h_flex, Input, InputState, Scrollbar, v_flex, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { searchContents } from "./content-search.js";
+import { searchContents, searchRemoteContents } from "./content-search.js";
 import { readLinuxMachineState } from "./linux-watch.js";
 
 async function searchFailure(root, error, readMachines) {
@@ -79,14 +79,23 @@ export class ContentSearchView {
     const search = this.access.search();
     this.runningSearch = search;
     cx.spawn(async cx => {
+      const current = () => revision === this.revision;
+      const publish = files => {
+        if (!current()) return;
+        this.setResults(files);
+        cx.notify();
+      };
       try {
-        const { files, partial } = await searchContents(search.exec, root, query, this.includeHidden);
-        if (revision !== this.revision) return;
-        this.rows = files.flatMap(file => [{ file }, ...file.matches.map(match => ({ file, match }))]);
+        const result = root.machine
+          ? await searchRemoteContents(this.access, search, root, query, this.includeHidden, current,
+            () => new Promise(resolve => cx.timer.after(80, resolve)), publish)
+          : await searchContents(search.exec, root, query, this.includeHidden);
+        if (!current() || !result) return;
+        const { files, partial } = result;
+        this.setResults(files);
         this.message = partial
           ? "Output limit reached · Showing partial results"
           : this.rows.length ? "" : "No matches found";
-        if (this.rows.length) this.scroll.scroll_to_item(0, "top");
       } catch (error) {
         if (revision !== this.revision) return;
         const message = await searchFailure(root, error, this.access.machines);
@@ -97,6 +106,19 @@ export class ContentSearchView {
       }
       cx.notify();
     });
+  }
+
+  setResults(files) {
+    const previous = this.rows[this.selected];
+    const wasEmpty = !this.rows.length;
+    this.rows = files.flatMap(file => [{ file }, ...file.matches.map(match => ({ file, match }))]);
+    if (previous?.match) {
+      const next = this.rows.findIndex(row => row.file.path === previous.file.path && row.match?.line === previous.match.line);
+      if (next >= 0 && next !== this.selected) this.scroll.scroll_to_item(next, "center");
+      this.selected = next;
+    } else if (wasEmpty && this.rows.length) {
+      this.scroll.scroll_to_item(0, "top");
+    }
   }
 
   move(step, cx) {

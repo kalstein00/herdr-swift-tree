@@ -99,6 +99,8 @@ Changing the query cancels the previous SSH content search. Folder watches conti
 
 Use the arrow keys and `Enter`, or click a result, to preview the read-only source and matching excerpt. Select **Tree** to return to browsing. **Include Hidden Files** includes hidden entries and still applies ignore rules. The default key for terminal and scrollback search is `Ctrl+Shift+G`. The installer reports conflicts with custom shortcuts.
 
+During an SSH content search, you can open a matching line as soon as its file has been verified as text. The panel keeps that line selected as more results arrive.
+
 When the panel says **Showing partial results**, narrow the query or select **Search Current Folder** to use a more specific folder.
 
 The machine and search root appear below the search box. The first search uses the current browsing root. Subsequent searches use that search root. Changing terminals or running `cd` leaves existing results linked to the original files. Select **Search Current Folder** to run the same query from the active browsing root. Each space retains its query, results, selection, and scroll position while the Herdr window is open.
