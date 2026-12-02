@@ -20,6 +20,16 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\install-
 
 레이아웃 전환 중 Herdr의 응답이 늦어지면 설치 스크립트는 설치한 파일과 키 설정을 유지하고 활성 레이아웃을 다시 확인합니다. 전환을 확인할 수 없다는 경고가 나오면 Herdr 창이 응답할 때 `Ctrl+Shift+P`를 눌러 **Layout: Swifttree**를 선택합니다. 재설치할 필요는 없습니다.
 
+### Linux 로컬 설치
+
+Linux 데스크톱에서 Herdr App을 먼저 실행합니다. 저장소를 내려받거나 소스 ZIP을 푼 뒤 Git, ripgrep(`rg`), Python 3가 있는 환경에서 실행합니다.
+
+```sh
+python3 scripts/install-swifttree-linux.py
+```
+
+다른 실행 파일이나 프로필은 `--herdr-app`과 `--app-home`으로 지정합니다. **Swifttree** 레이아웃의 로컬 space에서 `Ctrl+P`로 파일을 이름으로 찾고 `Ctrl+Shift+F`로 내용 검색을 엽니다. 선택한 파일이나 일치 줄은 Files 패널 하단에 표시됩니다. 긴 파일의 시작 부분에서 아래로 스크롤하면 최대 64 KiB까지 이어서 읽을 수 있고, 내용 검색에서 선택한 일치는 파일 뒤쪽에 있어도 주변 줄을 표시합니다.
+
 ### 설치 후 Files 버튼 확인
 
 `SwiftTree is installed. Herdr reports that the Swifttree layout is active.`는 설치가 끝나고 Herdr가 **Swifttree** 레이아웃을 사용 중이라는 뜻입니다. 오른쪽 위 **Files** 버튼은 Herdr의 패널 설정을 따릅니다. 버튼이 보이지 않으면 재설치할 필요 없이 다음과 같이 켤 수 있습니다.

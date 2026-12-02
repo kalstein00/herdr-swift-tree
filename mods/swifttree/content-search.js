@@ -36,7 +36,8 @@ function characterOffset(text, byteOffset) {
 }
 
 export async function searchContents(exec, root, query, includeHidden) {
-  const glob = root.machine ? "--glob" : "--iglob";
+  const linuxPath = root.machine || root.folder.startsWith("/");
+  const glob = linuxPath ? "--glob" : "--iglob";
   const args = [
     "--no-config", "--no-mmap", "--json", "--fixed-strings", "--ignore-case",
     glob, "!.git", glob, "!**/.git/**",
@@ -76,8 +77,8 @@ export async function searchContents(exec, root, query, includeHidden) {
     if (!path || text == null || !match) continue;
     let file = pending.get(path);
     if (!file) {
-      const trailing = root.machine ? /\/+$/ : /[\\/]+$/;
-      const separator = root.machine ? "/" : /[\\/]/;
+      const trailing = linuxPath ? /\/+$/ : /[\\/]+$/;
+      const separator = linuxPath ? "/" : /[\\/]/;
       const relative = path.slice(root.folder.replace(trailing, "").length + 1);
       file = { path, relative, name: path.split(separator).at(-1), matches: [] };
       pending.set(path, file);

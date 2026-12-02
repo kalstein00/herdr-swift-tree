@@ -5,6 +5,7 @@ import { ContentSearchView } from "./content-search-view.js";
 import { createDirectoryAccess } from "./directory-access.js";
 import { FileSearchView, contentSearchRequest, filenameReturnTarget, filesVisible, revealFiles, searchSelectionKey } from "./file-search-view.js";
 import { readLinuxDirectory } from "./linux-directory.js";
+import { createLinuxPreview } from "./linux-preview.js";
 import { readLinuxMachineState, readLinuxWatch, reconcileLinuxWatch } from "./linux-watch.js";
 import { flushSshFilenameDiagnostics, recordSshDiagnostic } from "./ssh-diagnostics.js";
 import { SshDiagnosticsView } from "./ssh-diagnostics-view.js";
@@ -31,6 +32,7 @@ const previewMinimumHeight = 96;
 const treeMinimumHeight = 96; // Three rows and list padding.
 const searchMinimumHeight = 204; // Search controls, scope, and a file and match row.
 const previewRatioKey = "swifttree-preview-ratio";
+const linuxClient = globalThis.process?.platform === "linux";
 
 function savedPreviewRatio() {
   const ratio = shared(previewRatioKey);
@@ -96,7 +98,7 @@ function resolveRoot(space, chosenFolder) {
 }
 
 function readDirectory(machine, folder, reason, access, ancestors) {
-  return machine
+  return machine || linuxClient
     ? readLinuxDirectory(exec, appHome(), folder, machine, access, ancestors)
     : readWindowsDirectory(exec, appHome(), folder, reason, access, ancestors);
 }
@@ -121,7 +123,7 @@ export default class SwiftTree extends View {
     if (this.previewWarmup) {
       if (!checking()) {
         this.directoryAccess = createDirectoryAccess(cx, "warmup");
-        cx.spawn(warmWindowsPreview);
+        if (!linuxClient) cx.spawn(warmWindowsPreview);
         this.listenForCommands(cx);
       }
       return;
@@ -145,7 +147,7 @@ export default class SwiftTree extends View {
     this.contentSearchBySpace = new Map();
     if (!checking()) {
       this.directoryAccess = createDirectoryAccess(cx, "panel");
-      this.windowsPreview = createWindowsPreview(cx);
+      this.previewAccess = linuxClient ? createLinuxPreview(exec, appHome()) : createWindowsPreview(cx);
       this.pathInput = InputState.new({ placeholder: "/path/to/folder" });
       this.pathInput.on("submit", (_event, cx) => this.submitRemotePath(this.scope, cx));
       this.listenForCommands(cx);
@@ -186,7 +188,7 @@ export default class SwiftTree extends View {
     this.fileSearch?.close();
     this.fileSearch?.restoreFocus();
     this.directoryAccess?.close();
-    this.windowsPreview?.close();
+    this.previewAccess?.close?.();
   }
 
   syncRoot(cx) {
@@ -241,20 +243,20 @@ export default class SwiftTree extends View {
     this.recoveryAnchors = null;
     if (!folder) return;
 
-    const pathSeparator = machine ? /\// : /[\\/]/;
+    const pathSeparator = machine || linuxClient ? /\// : /[\\/]/;
     const name = folder.split(pathSeparator).filter(Boolean).at(-1) || folder;
     this.root = makeEntry(folder, name, true);
     this.root.machine = machine;
     if (machine) {
       this.root.remote = { offline: false, revision: 0, probe: null, folded: new Set() };
       this.startLinuxWatch(this.root, cx);
-    } else {
+    } else if (!linuxClient) {
       this.syncWindowsWatches(this.root, cx);
     }
     const initialListing = !terminal && folder === this.scope?.folder ? this.scope.initialListing : null;
     if (this.scope) this.scope.initialListing = null;
     if (initialListing) {
-      setFolderListing(this.root, initialListing, machine ? "/" : "\\");
+      setFolderListing(this.root, initialListing, machine || linuxClient ? "/" : "\\");
     }
     if (!initialListing || !machine) {
       this.loadFolder(this.root, cx, "open");
@@ -317,14 +319,14 @@ export default class SwiftTree extends View {
           resolve(false);
           return;
         }
-        if (folder.link && !root.machine && reason !== "open" && this.retryWindowsLinkRead(root, folder, result, cx)) {
+        if (folder.link && !root.machine && !linuxClient && reason !== "open" && this.retryWindowsLinkRead(root, folder, result, cx)) {
           resolve(false);
           return;
         }
         if (reason === "recovery" && remote) this.rememberRecoveryAnchor(root);
         const previous = folder.listing;
-        setFolderListing(folder, result.fingerprint ? { ...result, ancestors } : result, root.machine ? "/" : "\\");
-        if (!root.machine && this.windowsWatchScopeChanged(folder, previous)) this.syncWindowsWatches(root, cx);
+        setFolderListing(folder, result.fingerprint ? { ...result, ancestors } : result, root.machine || linuxClient ? "/" : "\\");
+        if (!root.machine && !linuxClient && this.windowsWatchScopeChanged(folder, previous)) this.syncWindowsWatches(root, cx);
         resolve(true);
         cx.notify();
       });
@@ -630,7 +632,7 @@ export default class SwiftTree extends View {
       else if (folder.listing) remote.folded.add(folder);
     }
     if (folder.open) this.loadFolder(folder, cx);
-    else if (!this.root.machine) this.syncWindowsWatches(this.root, cx);
+    else if (!this.root.machine && !linuxClient) this.syncWindowsWatches(this.root, cx);
   }
 
   selectEntry(entry) {
@@ -654,7 +656,7 @@ export default class SwiftTree extends View {
       this.preview ??= { name: entry.name, status: messages.waiting };
       return;
     }
-    this.windowsPreview.hide();
+    this.previewAccess?.hide?.();
     const request = { name: entry.name, path: entry.path, machine, searchRoot, paged: !match,
       resourceRoot: searchRoot?.folder ?? root.path, status: "Loading preview…" };
     this.preview = request;
@@ -663,8 +665,8 @@ export default class SwiftTree extends View {
     cx.spawn(async cx => {
       const current = () => this.root === root && this.previewRequest === request;
       const result = request.paged
-        ? await this.windowsPreview.readPage(entry.path, machine, 0, null, current)
-        : await this.windowsPreview.read(entry.path, machine);
+        ? await this.previewAccess.readPage(entry.path, machine, 0, null, current)
+        : await this.previewAccess.read(entry.path, machine);
       const content = result?.text;
       if (current() && !searchRoot && root.remote && content == null) await this.checkRemoteConnection(root, cx);
       if (!current()) return;
@@ -687,7 +689,7 @@ export default class SwiftTree extends View {
             if (lines[match.line - 1]?.replace(/\r$/, "") !== match.text && result.partial) {
               let column = Math.max(0, match.start - 512);
               if (/[\uDC00-\uDFFF]/.test(match.text[column] ?? "")) column--;
-              const context = await this.windowsPreview.readMatch(
+              const context = await this.previewAccess.readMatch(
                 { path: entry.path, line: match.line, column, version: result.version, machine }, current);
               if (!current()) return;
               if (context) {
@@ -728,7 +730,7 @@ export default class SwiftTree extends View {
     preview.pageLoading = true;
     const current = () => this.preview === preview;
     cx.spawn(async cx => {
-      const page = await this.windowsPreview.readPage(preview.path, preview.machine, offset, preview.version, current);
+      const page = await this.previewAccess.readPage(preview.path, preview.machine, offset, preview.version, current);
       preview.pageLoading = false;
       if (!current()) return;
       if (!page) {
@@ -752,7 +754,7 @@ export default class SwiftTree extends View {
 
   clearPreview() {
     this.finishPreviewResize();
-    this.windowsPreview.hide();
+    this.previewAccess?.hide?.();
     this.previewRequest = null;
     this.preview = null;
     this.lastPreview = null;
@@ -772,7 +774,7 @@ export default class SwiftTree extends View {
     preview.expansionError = false;
     cx.notify();
     cx.spawn(async cx => {
-      if (await this.windowsPreview.open(preview, current) || !current()) return;
+      if (await this.previewAccess.open(preview, current) || !current()) return;
       preview.expansionError = true;
       cx.notify();
     });
@@ -920,7 +922,7 @@ export default class SwiftTree extends View {
       .child(h_flex().h(32).flex_none().px(10).gap(8).items_center().border_b(1).border_color(colors.border)
         .child(div().flex_1().min_w(0).truncate().font_medium().text_color(colors.foreground).child(preview.name))
         .child(div().flex_none().text_color(colors.muted).child("Read-only"))
-        .when(preview.status === null, header => header.child(
+        .when(preview.status === null && !linuxClient, header => header.child(
           Button.new("expand-preview").h(24).px(8).flex_none().items_center().rounded(5)
             .border_1().border_color(colors.border).text_color(colors.foreground).text_size(12)
             .hover(style => style.bg(colors.hover)).on_click((_event, cx) => this.openExpandedPreview(preview, cx)).child("Expand")))

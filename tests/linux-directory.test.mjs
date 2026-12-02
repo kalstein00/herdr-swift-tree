@@ -12,6 +12,20 @@ const run = promisify(execFile);
 const folder = "/home/bench/Notes’ List\\fixtures";
 const machine = "registered-linux";
 
+test("lists a local Linux folder without a Windows worker or SSH", async () => {
+  const result = await readLinuxDirectory(async (command, args) => {
+    assert.equal(command, "sh");
+    assert.equal(args.at(-2), folder);
+    return { code: 0, stdout: "12:42\0f-file10\0d-Folder\0f-file2\0\0" };
+  }, "", folder, null);
+  assert.deepEqual(result, { status: "ready", identity: "12:42", fingerprint: null,
+    hasSymbolicLinks: false, entries: [
+      { name: "Folder", directory: true },
+      { name: "file2", directory: false },
+      { name: "file10", directory: false },
+    ] });
+});
+
 test("a remote directory request never launches a CLI when its bridge is unavailable", async () => {
   let launches = 0;
   const exec = async () => { launches++; };

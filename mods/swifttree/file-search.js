@@ -224,6 +224,28 @@ function linuxSearchPath(prefix, relative) {
   return { name, path: prefix + relative, folder: components.join("/") };
 }
 
+export async function collectLocalLinuxFiles(exec, root, current, publish) {
+  const cleanups = new Map();
+  const access = {
+    prepareSearchListing(_machine, scratch, [command, ...args], [cleanup, ...cleanupArgs]) {
+      cleanups.set(scratch, [cleanup, cleanupArgs]);
+      return exec(command, args);
+    },
+    readSearchPage(_machine, path) {
+      return exec("cat", ["--", path]);
+    },
+    releaseSearchListing(scratch) {
+      const [command, args] = cleanups.get(scratch);
+      cleanups.set(scratch, exec(command, args).catch(() => {}));
+    },
+  };
+  try {
+    return await collectLinuxFiles(access, root, null, current, publish);
+  } finally {
+    await Promise.allSettled(cleanups.values());
+  }
+}
+
 export async function collectLinuxFiles(access, root, machine, current, publish) {
   if (root.split("/").includes(".git")) {
     return [];

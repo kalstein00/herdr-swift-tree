@@ -2,7 +2,7 @@ import { div } from "gpui-kit";
 import { h_flex, Input, InputState, v_flex } from "gpui-base";
 import { appHome, closeOverlay, exec, layout, run, setShared, shared, theme } from "herdr";
 import { createDirectoryAccess } from "./directory-access.js";
-import { collectLinuxFiles, collectWindowsFiles, matchFilenameBatches, windowsGitSearchScope } from "./file-search.js";
+import { collectLinuxFiles, collectLocalLinuxFiles, collectWindowsFiles, matchFilenameBatches, windowsGitSearchScope } from "./file-search.js";
 import { readWindowsDirectory, windowsHelperPath } from "./windows-directory.js";
 
 export const searchSelectionKey = "swifttree-file-search-selection";
@@ -154,13 +154,17 @@ export class FileSearchView {
       let outcome = "cancelled";
       try {
         if (!current()) return;
-        access = createDirectoryAccess(cx);
-        this.access = access;
         const showFiles = files => {
           this.files = files;
           this.refresh(cx);
           cx.notify();
         };
+        if (!root.machine && globalThis.process?.platform === "linux") {
+          await collectLocalLinuxFiles(exec, root.folder, current, showFiles);
+          return;
+        }
+        access = createDirectoryAccess(cx);
+        this.access = access;
         if (root.machine) {
           finishSearch = access.beginFilenameSearch();
           const files = await collectLinuxFiles(access, root.folder, root.machine, current, files => {

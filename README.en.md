@@ -20,6 +20,16 @@ The installer clones the default layout and selects **Swifttree**. To update, ex
 
 If Herdr takes too long to answer the layout switch request, the installer keeps the installed files and shortcuts and checks the active layout again. If the installer cannot confirm the switch, wait for Herdr to respond, press `Ctrl+Shift+P`, and select **Layout: Swifttree**.
 
+### Local Linux installation
+
+Start Herdr App on a Linux desktop. Clone the repository or extract the source ZIP, then run the installer with Git, ripgrep (`rg`), and Python 3 available.
+
+```sh
+python3 scripts/install-swifttree-linux.py
+```
+
+Use `--herdr-app` or `--app-home` to select a different executable or profile. In a local space using the **Swifttree** layout, use `Ctrl+P` to find files by name and `Ctrl+Shift+F` to search contents. The selected file or matching line opens below the results in Files. Scroll to read up to the first 64 KiB. Selecting a match further into the file shows the lines around it.
+
 ### Show the Files button
 
 The message `SwiftTree is installed. Herdr reports that the Swifttree layout is active.` confirms installation and layout activation. The button in the upper-right corner follows Herdr's panel settings. To show it:
