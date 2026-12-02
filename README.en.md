@@ -95,11 +95,11 @@ The picker shows files from `rg --files` first, then adds confirmed file symlink
 
 Press `Ctrl+Shift+F` in the SwiftTree layout to open **Search** in the Files panel. Ripgrep (`rg`) must be available to Herdr on the machine being searched. Pause typing or press `Enter` to run a case-insensitive literal search. Results show relative paths, line numbers, and matching excerpts grouped by file.
 
-Changing the query cancels the previous SSH content search. Folder watches continue while the search runs.
+Changing the query cancels the previous content search. Folder watches continue while the search runs.
 
 Use the arrow keys and `Enter`, or click a result, to preview the read-only source and matching excerpt. Select **Tree** to return to browsing. **Include Hidden Files** includes hidden entries and still applies ignore rules. The default key for terminal and scrollback search is `Ctrl+Shift+G`. The installer reports conflicts with custom shortcuts.
 
-During an SSH content search, you can open a matching line as soon as its file has been verified as text. The panel keeps that line selected as more results arrive.
+During a local or SSH content search, you can open a matching line as soon as its file has been verified as text. The panel keeps that line selected as more results arrive.
 
 When the panel says **Showing partial results**, narrow the query or select **Search Current Folder** to use a more specific folder.
 

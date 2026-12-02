@@ -1,6 +1,11 @@
+import { mkdir, rmdir, unlink, writeFile } from "fs/promises";
+import { windowsHelperPath } from "./windows-directory.js";
+
 const MAX_RESULT_RECORDS = 3000;
-const REMOTE_OUTPUT_LIMIT = 4194304;
-const REMOTE_PAGE_LIMIT = 32768;
+const SEARCH_RECORD_BATCH = 64;
+const SEARCH_PARSE_BUDGET = 4;
+const SEARCH_OUTPUT_LIMIT = 4194304;
+const SEARCH_PAGE_LIMIT = 32768;
 
 // Leave room for stderr and base64 encoding inside Herdr's 8 MiB exec response.
 const REMOTE_SEARCH = `
@@ -11,7 +16,7 @@ const REMOTE_SEARCH = `
   {
     rg "$@"
     printf '\\nswifttree-rg-exit:%s\\n' "$?" >&2
-  } | { stdbuf -o0 head -c ${REMOTE_OUTPUT_LIMIT} && cat >/dev/null; }
+  } | { stdbuf -o0 head -c ${SEARCH_OUTPUT_LIMIT} && cat >/dev/null; }
 `;
 
 async function runSearch(exec, machine, args) {
@@ -30,13 +35,16 @@ function remoteStatus(result) {
 }
 
 function characterOffset(text, byteOffset) {
-  let bytes = 0;
-  let offset = 0;
-  for (const character of text) {
-    if (bytes >= byteOffset) break;
-    const codePoint = character.codePointAt(0);
+  if (byteOffset === 0) return 0;
+  const firstNonAscii = text.search(/[^\x00-\x7f]/);
+  if (firstNonAscii < 0 || byteOffset <= firstNonAscii) return Math.min(byteOffset, text.length);
+
+  let bytes = firstNonAscii;
+  let offset = firstNonAscii;
+  while (offset < text.length && bytes < byteOffset) {
+    const codePoint = text.codePointAt(offset);
     bytes += codePoint <= 0x7f ? 1 : codePoint <= 0x7ff ? 2 : codePoint <= 0xffff ? 3 : 4;
-    offset += character.length;
+    offset += codePoint > 0xffff ? 2 : 1;
   }
   return offset;
 }
@@ -101,12 +109,12 @@ function createContentResults(root) {
   return {
     accept,
     files,
-    async finish(exec, { code, stderr }) {
+    async finish(verify, { code, stderr }) {
       if (code === 1) return { files: [], partial: false };
       if (code !== 0) throw new Error(stderr?.trim() || "ripgrep could not complete the search.");
       if (!complete && pending.size) {
         // A cut stream can omit the end record that would flag a later NUL.
-        const scan = await runSearch(exec, root.machine, [
+        const scan = await verify([
           "--no-config", "--no-mmap", "--text", "--files-without-match", "--null",
           "--regexp", "\\x00", "--", ...pending.keys(),
         ]);
@@ -133,22 +141,88 @@ export async function searchContents(exec, root, query, includeHidden) {
     records.pop();
     for (const record of records.slice(0, MAX_RESULT_RECORDS)) results.accept(record);
   }
-  return results.finish(exec, result);
+  return results.finish(args => runSearch(exec, root.machine, args), result);
 }
 
 const WRITE_REMOTE_RESULTS = String.raw`
 directory=$1
-shift
+cd -- "$2" || exit 2
+shift 2
 (
   ${REMOTE_SEARCH}
 ) > "$directory/results"
+`;
+
+const WRITE_LOCAL_RESULTS = String.raw`
+directory=$1
+cd -- "$2" || exit 2
+shift 2
+if ! command -v rg >/dev/null; then
+    printf 'cannot start rg: program not found\n' >&2
+    exit 127
+fi
+mkfifo -- "$directory/pipe" || exit 2
+rg "$@" > "$directory/pipe" &
+worker=$!
+{ stdbuf -o0 head -c ${SEARCH_OUTPUT_LIMIT} && cat >/dev/null; } < "$directory/pipe" > "$directory/results" &
+drain=$!
+while kill -0 "$worker" 2>/dev/null; do
+    if [ -f "$directory/cancel" ]; then
+        kill "$worker" 2>/dev/null
+        break
+    fi
+    sleep 0.05
+done
+wait "$worker"
+status=$?
+wait "$drain" || exit 2
+exit "$status"
+`;
+
+const LAUNCH_LOCAL_RESULTS = String.raw`
+directory=$1
+script=$2
+shift 2
+command -v setsid >/dev/null && command -v timeout >/dev/null || exit 2
+setsid --fork sh -c '
+  directory=$1
+  script=$2
+  shift 2
+  capture() {
+    mkfifo -- "$directory/stderr.pipe" || return 2
+    { head -c ${SEARCH_PAGE_LIMIT} && cat >/dev/null; } < "$directory/stderr.pipe" > "$directory/stderr" &
+    diagnostics=$!
+    timeout --kill-after=1s 28s sh -c "$script" swifttree-search "$directory" "$@" 2> "$directory/stderr.pipe"
+    status=$?
+    wait "$diagnostics" || return 2
+    return "$status"
+  }
+  capture "$@"
+  printf "%s\n" "$?" > "$directory/exit.partial" && mv -- "$directory/exit.partial" "$directory/exit"
+' swifttree-writer "$directory" "$script" "$@" </dev/null >/dev/null 2>&1
+`;
+
+const READ_LOCAL_STATUS = String.raw`
+[ -f "$1/exit" ] || exit 1
+cat -- "$1/exit" || exit 2
+if [ -f "$1/stderr" ]; then cat -- "$1/stderr" >&2; fi
+`;
+
+const WAIT_LOCAL_CLEANUP = String.raw`
+[ -f "$1/exit" ] && exit 0
+touch -- "$1/cancel" || exit 2
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    [ -f "$1/exit" ] && exit 0
+    sleep 0.1
+done
+exit 1
 `;
 
 const PREPARE_REMOTE_RESULTS = String.raw`
 find /tmp -regextype posix-extended -maxdepth 1 -type d -uid "$(id -u)" -mmin +10 \
   -regex '/tmp/swifttree-content-[A-Za-z0-9]{10}' -exec sh -c '
     for directory do
-      rm -f -- "$directory/results"
+      rm -f -- "$directory/results" "$directory/pipe" "$directory/cancel" "$directory/stderr" "$directory/stderr.pipe" "$directory/exit.partial" "$directory/exit"
       rmdir -- "$directory"
     done
   ' sh {} + 2>/dev/null
@@ -162,80 +236,218 @@ offset=$2
 # Keep the private results directory current while a consumer is reading.
 [ -d "$1" ] && touch -c -- "$1" || exit 1
 if [ ! -f "$file" ]; then [ "$3" != settled ]; exit $?; fi
-# A sentinel preserves the final newlines across command substitution.
-data=$(dd if="$file" bs=${REMOTE_PAGE_LIMIT} iflag=skip_bytes,count_bytes skip="$offset" count=${REMOTE_PAGE_LIMIT} status=none && printf .) || exit 1
-hex=$(printf '%s' "${"${data%.}"}" | od -An -v -tx1) || exit 1
-printf '%s' "$hex" | tr -d ' \n'
+hex=$(od -An -v -tx1 -j "$offset" -N ${SEARCH_PAGE_LIMIT} -- "$file") || exit 1
+hex=$(printf '%s' "$hex" | tr -d ' \n') || exit 1
+# Encode whole bytes before the page reaches the JavaScript parser.
+printf '%s' "$hex" | sed 's/../%&/g'
 `;
 
-function finalRecordBoundary(hex) {
-  let end = hex.lastIndexOf("0a");
-  while (end >= 0 && end % 2 !== 0) {
-    end = hex.lastIndexOf("0a", end - 1);
-  }
-  return end < 0 ? 0 : end + 2;
+function finalByteBoundary(encoded, delimiter) {
+  const end = encoded.lastIndexOf(delimiter);
+  return end < 0 ? 0 : end + 3;
 }
 
-export async function searchRemoteContents(access, search, root, query, includeHidden, current, wait, publish) {
+function validatedPage(page, offset) {
+  if (page.code !== 0) throw new Error("Could not read the search results.");
+  const encoded = page.stdout;
+  const size = encoded.length / 3;
+  if (!Number.isInteger(size) || size > Math.min(SEARCH_PAGE_LIMIT, SEARCH_OUTPUT_LIMIT - offset)
+    || !/^(?:%[0-9a-f]{2})*$/.test(encoded)) throw new Error("Incomplete search results.");
+  return encoded;
+}
+
+function scratchExclusion(folder, parent, pattern, windows = false) {
+  const normalize = path => (windows ? path.replace(/\\/g, "/") : path).replace(/\/+$/, "");
+  const root = normalize(folder);
+  const location = normalize(parent);
+  const prefix = root + "/";
+  const comparable = path => windows ? path.toLowerCase() : path;
+  if (comparable(location) === comparable(root)) return [windows ? "--iglob" : "--glob", "!/" + pattern + "/"];
+  if (!comparable(location).startsWith(comparable(prefix))) return [];
+  const relative = location.slice(prefix.length).replace(/[\\*?{}\[\]]/g, "\\$&");
+  return [windows ? "--iglob" : "--glob", "!/" + relative + "/" + pattern + "/"];
+}
+
+async function startLocalPosixSearch(access, directory, folder, args, wait) {
+  // Keep the Herdr command channel available for result pages and previews.
+  const launch = await access.exec("sh", ["-c", LAUNCH_LOCAL_RESULTS, "swifttree-launch", directory,
+    WRITE_LOCAL_RESULTS, folder, ...args]);
+  if (launch.code !== 0) throw new Error(launch.stderr.trim() || "Could not launch ripgrep search.");
+  const deadline = Date.now() + 32000;
+  while (Date.now() < deadline) {
+    const state = await access.exec("sh", ["-c", READ_LOCAL_STATUS, "swifttree-status", directory]);
+    if (state.code === 0 && /^\d+\s*$/.test(state.stdout)) {
+      return { code: Number(state.stdout), stderr: state.stderr };
+    }
+    if (state.code !== 1) throw new Error("Could not read the ripgrep exit status.");
+    await wait();
+  }
+  throw new Error("Ripgrep did not report its exit status.");
+}
+
+async function preparePosixTransport(access, search, root, wait) {
   const options = { on: root.machine };
   const prepared = await access.exec("sh", ["-c", PREPARE_REMOTE_RESULTS, "swifttree-prepare"], options);
   const directory = prepared.stdout.trim();
   if (prepared.code !== 0 || !/^\/tmp\/swifttree-content-[A-Za-z0-9]{10}$/.test(directory)) {
-    throw new Error(prepared.stderr.trim() || "Could not create the remote search results file.");
+    throw new Error(prepared.stderr.trim() || "Could not create the search results file.");
   }
+  const cleanupOptions = { ...options, timeout: 3000 };
+  const files = root.machine ? ["results"] : ["results", "pipe", "cancel", "stderr", "stderr.pipe", "exit.partial", "exit"];
+  let launchingLocal = false;
+  return {
+    exclusion: scratchExclusion(root.folder, "/tmp", "swifttree-content-??????????"),
+    start: root.machine
+      ? args => search.exec("sh", ["-c", WRITE_REMOTE_RESULTS, "swifttree-search", directory, root.folder, ...args], options)
+      : args => {
+        launchingLocal = true;
+        return startLocalPosixSearch(access, directory, root.folder, args, wait);
+      },
+    read: (offset, status) => search.exec("sh", ["-c", READ_REMOTE_PAGE, "swifttree-page", directory, offset, status], options),
+    status: root.machine ? remoteStatus : result => result,
+    cancel: root.machine ? undefined : () => access.exec("touch", ["--", directory + "/cancel"], cleanupOptions),
+    async cleanup() {
+      if (launchingLocal) {
+        const state = await access.exec("sh", ["-c", WAIT_LOCAL_CLEANUP, "swifttree-cleanup", directory], cleanupOptions);
+        if (state.code !== 0) return;
+      }
+      await access.exec("rm", ["-f", "--", ...files.map(name => directory + "/" + name)], cleanupOptions);
+      await access.exec("rmdir", ["--", directory], cleanupOptions);
+    },
+  };
+}
 
+async function prepareWindowsTransport(search, home, root) {
+  const directory = home + "/.swifttree-content-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+  await mkdir(directory);
+  const helper = windowsHelperPath(home);
+  return {
+    exclusion: scratchExclusion(root.folder, home, ".swifttree-content-[0-9]*-*", true),
+    start: args => search.exec(helper, ["content-search", directory, root.folder, ...args]),
+    read: (offset, status) => search.exec(helper, ["content-search-page", directory, offset, status]),
+    status: result => result,
+    cancel: () => writeFile(directory + "/cancel", ""),
+    async cleanup() {
+      await unlink(directory + "/results").catch(() => {});
+      await unlink(directory + "/cancel").catch(() => {});
+      await rmdir(directory);
+    },
+  };
+}
+
+export async function searchRemoteContents(access, search, root, query, includeHidden, current, wait, publish, yieldWork = wait) {
+  const transport = await preparePosixTransport(access, search, root);
+  const verify = args => runSearch(search.exec, root.machine, args);
+  return searchPages(transport, search, root, query, includeHidden, current, wait, publish, verify, yieldWork);
+}
+
+export async function searchLocalContents(access, search, home, root, query, includeHidden, current, wait, publish, yieldWork = wait) {
+  const prepare = () => root.folder.startsWith("/")
+    ? preparePosixTransport(access, search, root, wait)
+    : prepareWindowsTransport(search, home, root);
+  const transport = await prepare();
+  const verify = async args => verifyLocalResults(await prepare(), args, current, wait);
+  return searchPages(transport, search, root, query, includeHidden, current, wait, publish, verify, yieldWork);
+}
+
+async function verifyLocalResults(transport, args, current, wait) {
+  let producer;
+  let settled = false;
+  try {
+    if (!current()) return { code: 1, stdout: "" };
+    producer = transport.start(args).finally(() => { settled = true; });
+    // Race the short wait with the producer so quiet verification can still be cancelled.
+    while (!settled && current()) await Promise.race([producer, wait()]);
+    if (!current()) return { code: 1, stdout: "" };
+    const outcome = await producer;
+    if (outcome.code !== 0) return outcome;
+    let encoded = "";
+    while (current()) {
+      const offset = encoded.length / 3;
+      const page = validatedPage(await transport.read(String(offset), "settled"), offset);
+      if (!page) break;
+      encoded += page;
+    }
+    // Ignore the final path if the spool cap cut its null terminator.
+    const completePaths = encoded.slice(0, finalByteBoundary(encoded, "%00"));
+    return { ...outcome, stdout: decodeURIComponent(completePaths) };
+  } finally {
+    if (producer && !settled) {
+      await transport.cancel().catch(() => {});
+      await producer.catch(() => {});
+    }
+    await transport.cleanup().catch(() => {});
+  }
+}
+
+async function searchPages(transport, search, root, query, includeHidden, current, wait, publish, verify, yieldWork) {
   let producer;
   let settled = false;
   try {
     if (!current()) return null;
     let outcome;
     let failure;
-    producer = search.exec("sh", [
-      "-c", WRITE_REMOTE_RESULTS, "swifttree-search", directory, "--line-buffered", ...searchArguments(root, query, includeHidden),
-    ], options).then(result => { outcome = result; }, error => { failure = error; })
+    producer = transport.start([
+      "--line-buffered",
+      // A root can contain the scratch directory of this or another search.
+      ...transport.exclusion,
+      ...searchArguments(root, query, includeHidden),
+    ])
+      .then(result => { outcome = result; }, error => { failure = error; })
       .finally(() => { settled = true; });
     const results = createContentResults(root);
     let offset = 0;
     let unfinished = "";
     while (current()) {
       const alreadySettled = settled;
-      const page = await search.exec("sh", ["-c", READ_REMOTE_PAGE, "swifttree-page",
-        directory, String(offset), alreadySettled ? "settled" : "running"], options);
+      if (alreadySettled) {
+        if (failure) throw failure;
+        const status = transport.status(outcome);
+        if (status.code !== 0) return results.finish(verify, status);
+      }
+      const page = await transport.read(String(offset), alreadySettled ? "settled" : "running");
       if (!current()) return null;
-      if (page.code !== 0) throw new Error("Could not read the remote search results.");
-      const hex = page.stdout;
-      const size = hex.length / 2;
-      if (!Number.isInteger(size) || size > Math.min(REMOTE_PAGE_LIMIT, REMOTE_OUTPUT_LIMIT - offset)
-        || !/^[0-9a-f]*$/.test(hex)) throw new Error("Incomplete remote search results.");
+      const encoded = validatedPage(page, offset);
+      const size = encoded.length / 3;
       if (!size) {
         if (alreadySettled) break;
         await wait();
         continue;
       }
       offset += size;
-      const end = finalRecordBoundary(hex);
+      const end = finalByteBoundary(encoded, "%0a");
       if (!end) {
-        unfinished += hex;
+        unfinished += encoded;
         continue;
       }
-      const records = decodeURIComponent((unfinished + hex.slice(0, end)).replace(/../g, "%$&"));
-      unfinished = hex.slice(end);
+      const records = decodeURIComponent(unfinished + encoded.slice(0, end)).split("\n");
+      unfinished = encoded.slice(end);
       let added = false;
-      for (const record of records.split("\n")) {
-        if (results.accept(record)) added = true;
+      const count = records.length - 1;
+      let started = Date.now();
+      let processed = 0;
+      for (let index = 0; index < count; index++) {
+        if (results.accept(records[index])) added = true;
+        processed++;
+        if (index + 1 < count && (processed >= SEARCH_RECORD_BATCH || Date.now() - started >= SEARCH_PARSE_BUDGET)) {
+          await yieldWork();
+          if (!current()) return null;
+          started = Date.now();
+          processed = 0;
+        }
       }
       if (added) publish(results.files());
     }
     if (!current()) return null;
     if (failure) throw failure;
-    return await results.finish(search.exec, remoteStatus(outcome));
+    const result = await results.finish(verify, transport.status(outcome));
+    return current() ? result : null;
   } finally {
     if (producer && !settled) {
+      await transport.cancel?.().catch(() => {});
       search.cancel();
       await producer;
     }
-    const cleanup = { ...options, timeout: 3000 };
-    await access.exec("rm", ["-f", "--", directory + "/results"], cleanup)
-      .then(() => access.exec("rmdir", ["--", directory], cleanup)).catch(() => {});
+    await transport.cleanup().catch(() => {});
   }
 }

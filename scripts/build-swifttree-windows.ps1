@@ -2,7 +2,7 @@ param([Parameter(Mandatory)][string]$OutputPath)
 
 $ErrorActionPreference = 'Stop'
 $source = Join-Path (Split-Path -Parent $PSScriptRoot) 'mods/swifttree'
-$sources = @('windows-directory.cs', 'windows-watcher.cs', 'windows-local-service.cs',
+$sources = @('windows-directory.cs', 'windows-content-search.cs', 'windows-watcher.cs', 'windows-local-service.cs',
     'windows-core-process.cs', 'windows-core-bridge.cs', 'windows-framed-core.cs', 'windows-directory-server.cs', 'windows-preview-launcher.cs',
     'windows-preview-endpoint.cs') | ForEach-Object {
     Join-Path $source $_

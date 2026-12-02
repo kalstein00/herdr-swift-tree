@@ -1,6 +1,7 @@
 import { div } from "gpui-kit";
 import { Button, h_flex, Input, InputState, Scrollbar, v_flex, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { searchContents, searchRemoteContents } from "./content-search.js";
+import { appHome } from "herdr";
+import { searchLocalContents, searchRemoteContents } from "./content-search.js";
 import { readLinuxMachineState } from "./linux-watch.js";
 
 async function searchFailure(root, error, readMachines) {
@@ -86,10 +87,11 @@ export class ContentSearchView {
         cx.notify();
       };
       try {
+        const wait = () => new Promise(resolve => cx.timer.after(80, resolve));
+        const yieldWork = () => new Promise(resolve => cx.timer.after(1, resolve));
         const result = root.machine
-          ? await searchRemoteContents(this.access, search, root, query, this.includeHidden, current,
-            () => new Promise(resolve => cx.timer.after(80, resolve)), publish)
-          : await searchContents(search.exec, root, query, this.includeHidden);
+          ? await searchRemoteContents(this.access, search, root, query, this.includeHidden, current, wait, publish, yieldWork)
+          : await searchLocalContents(this.access, search, appHome(), root, query, this.includeHidden, current, wait, publish, yieldWork);
         if (!current() || !result) return;
         const { files, partial } = result;
         this.setResults(files);

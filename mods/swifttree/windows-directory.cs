@@ -98,6 +98,11 @@ internal static class SwiftTreeWindowsDirectory
                                               args.Length == 4 ? Decode(args[3]) : null);
         if (args[0] == "directory-worker" && args.Length == 3)
             return SwiftTreeWindowsDirectoryServer.Run(Decode(args[1]), Decode(args[2]));
+        if (args[0] == "content-search" && args.Length >= 4)
+            return SwiftTreeWindowsContentSearch.Run(args[1], args[2], args.Skip(3).ToArray());
+        int offset;
+        if (args[0] == "content-search-page" && args.Length == 4 && Int32.TryParse(args[2], out offset) && offset >= 0)
+            return SwiftTreeWindowsContentSearch.Read(args[1], offset, args[3] == "settled");
 
         try
         {
