@@ -655,15 +655,17 @@ export default class SwiftTree extends View {
       return;
     }
     this.windowsPreview.hide();
-    const request = { name: entry.name, path: entry.path, machine, searchRoot,
+    const request = { name: entry.name, path: entry.path, machine, searchRoot, paged: !match,
       resourceRoot: searchRoot?.folder ?? root.path, status: "Loading preview…" };
     this.preview = request;
     this.previewRequest = request;
     this.previewEditor ??= EditorState.new({ readonly: true, line_numbers: false, folding: false, soft_wrap: true });
     cx.spawn(async cx => {
-      const result = await this.windowsPreview.read(entry.path, machine);
-      const content = result?.text;
       const current = () => this.root === root && this.previewRequest === request;
+      const result = request.paged
+        ? await this.windowsPreview.readPage(entry.path, machine, 0, null, current)
+        : await this.windowsPreview.read(entry.path, machine);
+      const content = result?.text;
       if (current() && !searchRoot && root.remote && content == null) await this.checkRemoteConnection(root, cx);
       if (!current()) return;
       if (content == null || content.includes("\0")) {
@@ -676,6 +678,7 @@ export default class SwiftTree extends View {
           request.partial = result.partial;
           request.version = result.version;
           request.prefixHash = result.prefixHash;
+          request.nextOffset = result.nextOffset;
           if (match) {
             let lines = content.split("\n");
             let startLine = 1;
@@ -715,6 +718,34 @@ export default class SwiftTree extends View {
       }
       if (request.status === null) this.lastPreview = request;
       this.previewRequest = null;
+      cx.notify();
+    });
+  }
+
+  loadNextPreviewPage(preview, cx) {
+    if (this.preview !== preview || preview.nextOffset == null || preview.pageLoading) return;
+    const offset = preview.nextOffset;
+    preview.pageLoading = true;
+    const current = () => this.preview === preview;
+    cx.spawn(async cx => {
+      const page = await this.windowsPreview.readPage(preview.path, preview.machine, offset, preview.version, current);
+      preview.pageLoading = false;
+      if (!current()) return;
+      if (!page) {
+        preview.nextOffset = null;
+        preview.pageError = true;
+      } else {
+        const editor = this.previewEditor;
+        const selection = editor.selected_range();
+        const end = editor.value().length;
+        editor.set_selected_range({ start: end, end });
+        editor.replace(page.text);
+        // The native editor reveals the selection when it changes. Keep a
+        // collapsed caret at the previous boundary so the viewport stays there.
+        editor.set_selected_range(selection.start === selection.end ? { start: end, end } : selection);
+        preview.nextOffset = page.nextOffset;
+        preview.partial = page.partial;
+      }
       cx.notify();
     });
   }
@@ -880,7 +911,11 @@ export default class SwiftTree extends View {
     const content = preview.status
       ? div().p(10).text_color(colors.muted).child(preview.status)
       : preview.match ? this.renderMatchSource(preview, colors)
-        : Editor.new(this.previewEditor).flex_1().min_h(0).w_full();
+        : v_flex().id("inline-preview-scroll").flex_1().min_h(0).w_full()
+          .on_scroll_wheel((event, cx) => {
+            if (event.delta.y < 0) this.loadNextPreviewPage(preview, cx);
+          })
+          .child(Editor.new(this.previewEditor).flex_1().min_h(0).w_full());
     return v_flex().flex_none().h(height).min_h(0).w_full().overflow_hidden()
       .child(h_flex().h(32).flex_none().px(10).gap(8).items_center().border_b(1).border_color(colors.border)
         .child(div().flex_1().min_w(0).truncate().font_medium().text_color(colors.foreground).child(preview.name))
@@ -892,7 +927,8 @@ export default class SwiftTree extends View {
         .child(previewCloseButton("close-preview", colors, (_event, cx) => this.closePreview(cx))))
       .when(preview.partial && preview.status === null, panel => panel.child(
         div().flex_none().px(10).py(3).text_color(colors.muted)
-          .child(preview.matchContext ? "Around the matching line" : "Showing the start of the file")))
+          .child(preview.pageError ? "Could not read more. Reopen the file to try again."
+            : preview.matchContext ? "Around the matching line" : "Showing the start of the file")))
       .when(preview.expansionError, panel => panel.child(
         div().flex_none().px(10).py(3).text_color(colors.muted).child("Expanded preview unavailable")))
       .child(content);

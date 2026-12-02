@@ -74,12 +74,15 @@ export function createWindowsPreview(cx) {
     read(path, machine) {
       return request({ action: "read", path, machine });
     },
+    readPage(path, machine, offset, version, current) {
+      return request({ action: "read-page", path, machine, offset, version }, current);
+    },
     readMatch(file, current) {
       return request({ ...file, action: "read-match" }, current);
     },
     open(file, current) {
       return request({ action: "open", name: file.name, path: file.path, version: file.version,
-        prefixHash: file.prefixHash, machine: file.machine, resourceRoot: file.resourceRoot }, current);
+        prefixHash: file.prefixHash, machine: file.machine, resourceRoot: file.resourceRoot, paged: file.paged }, current);
     },
     hide() {
       if (startup) void send({ action: "hide" });

@@ -12,11 +12,14 @@ internal sealed class SwiftTreePreviewFile : ISwiftTreePreviewFile
     private readonly FileStream stream;
     private readonly long length;
     private readonly long lockedBytes;
-    private readonly SwiftTreePreviewText text = new SwiftTreePreviewText();
-    private readonly byte[] bytes = new byte[SwiftTreePreviewText.RangeBytes];
+    private readonly SwiftTreePreviewText text;
+    private readonly byte[] bytes;
 
-    public SwiftTreePreviewFile(string path, long maximumLockedBytes = Int64.MaxValue)
+    public SwiftTreePreviewFile(string path, long maximumLockedBytes = Int64.MaxValue,
+                               int bufferBytes = SwiftTreePreviewText.RangeBytes)
     {
+        text = new SwiftTreePreviewText(bufferBytes);
+        bytes = new byte[bufferBytes];
         stream = OpenRead(path);
         try
         {
@@ -39,6 +42,11 @@ internal sealed class SwiftTreePreviewFile : ISwiftTreePreviewFile
 
     public string ReadRange(int limit)
     {
+        return ReadRange(limit, true);
+    }
+
+    private string ReadRange(int limit, bool stripBom)
+    {
         int count = 0;
         int expected = (int)Math.Min(limit, length - stream.Position);
         while (count < expected)
@@ -48,7 +56,20 @@ internal sealed class SwiftTreePreviewFile : ISwiftTreePreviewFile
             count += read;
         }
 
-        return text.Decode(bytes, 0, count, AtEnd);
+        return text.Decode(bytes, 0, count, AtEnd, stripBom);
+    }
+
+    public static object ReadPage(string path, int offset, string version)
+    {
+        int limit = Math.Min(SwiftTreePreviewText.PageBytes, SwiftTreePreviewText.PrefixBytes - offset);
+        using (var file = new SwiftTreePreviewFile(path, offset + limit, limit))
+        {
+            if ((version != null && file.Version != version) || offset > file.length) throw new IOException("Preview file changed.");
+            file.stream.Position = offset;
+            string text = file.ReadRange(limit, false);
+            VerifyPath(path, file.Version);
+            return SwiftTreePreviewText.Page(text, offset, file.AtEnd, file.Version);
+        }
     }
 
     public void VerifyCompletion(string path)

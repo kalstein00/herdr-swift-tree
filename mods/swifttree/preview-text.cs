@@ -15,6 +15,7 @@ internal interface ISwiftTreePreviewFile : IDisposable
 internal sealed class SwiftTreePreviewText
 {
     public const int PrefixBytes = 64 * 1024;
+    public const int PageBytes = 4 * 1024;
     public const int RangeBytes = 256 * 1024;
     public const int ContextColumns = 8192;
 
@@ -24,14 +25,27 @@ internal sealed class SwiftTreePreviewText
 
     public SwiftTreePreviewText(int rangeBytes = RangeBytes) { characters = new char[rangeBytes + 2]; }
 
-    public string Decode(byte[] bytes, int offset, int count, bool last)
+    public string Decode(byte[] bytes, int offset, int count, bool last, bool stripBom = true)
     {
         int decoded = decoder.GetChars(bytes, offset, count, characters, 0, last);
         if (Array.IndexOf(characters, '\0', 0, decoded) >= 0)
             throw new InvalidDataException("File contains a NUL character.");
-        int start = atStart && decoded > 0 && characters[0] == '\uFEFF' ? 1 : 0;
+        int start = stripBom && atStart && decoded > 0 && characters[0] == '\uFEFF' ? 1 : 0;
         atStart = false;
         return new string(characters, start, decoded - start);
+    }
+
+    public static object Page(string decoded, int offset, bool atEnd, string version)
+    {
+        bool bom = offset == 0 && decoded.StartsWith("\uFEFF", StringComparison.Ordinal);
+        string text = bom ? decoded.Substring(1) : decoded;
+        string prefixHash = offset == 0 ? Fingerprint(text) : null;
+        // Read the boundary again on the next page so the editor gets CRLF together.
+        if (!atEnd && text.EndsWith("\r", StringComparison.Ordinal))
+            text = text.Substring(0, text.Length - 1);
+        int next = offset + Encoding.UTF8.GetByteCount(text) + (bom ? 3 : 0);
+        return new { text = text, partial = !atEnd, version = version, prefixHash = prefixHash,
+                     nextOffset = !atEnd && next > offset && next < PrefixBytes ? (int?)next : null };
     }
 
     public static string Fingerprint(string prefix)

@@ -106,6 +106,16 @@ fi
         Read(core, machine, path, 0, 0, version);
     }
 
+    public static object ReadPage(SwiftTreeWindowsCoreBridge core, string machine, string path, int offset, string version)
+    {
+        int limit = Math.Min(SwiftTreePreviewText.PageBytes, SwiftTreePreviewText.PrefixBytes - offset);
+        var range = Read(core, machine, path, offset, limit, version);
+        bool atEnd = offset + range.Count == range.Length;
+        var decoder = new SwiftTreePreviewText(SwiftTreePreviewText.PageBytes);
+        string text = decoder.Decode(range.Payload, range.Start, range.Count, atEnd, false);
+        return SwiftTreePreviewText.Page(text, offset, atEnd, range.Version);
+    }
+
     public static Stream OpenBrowserResource(SwiftTreeWindowsCoreBridge core, string machine, string root, string path,
                                              CancellationToken cancellation)
     {

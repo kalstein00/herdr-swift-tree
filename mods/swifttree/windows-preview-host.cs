@@ -288,6 +288,12 @@ internal sealed class SwiftTreePreviewHost : Form
                         if (command.id <= 0 || String.IsNullOrEmpty(command.path)) return;
                         Task.Run(() => ReadPrefix(command, send));
                         break;
+                    case "read-page":
+                        if (command.id <= 0 || String.IsNullOrEmpty(command.path) || command.offset < 0
+                            || command.offset >= SwiftTreePreviewText.PrefixBytes
+                            || (command.offset > 0 && String.IsNullOrEmpty(command.version))) return;
+                        Task.Run(() => ReadPage(command, send));
+                        break;
                     case "read-match":
                         if (command.id <= 0 || command.line < 1 || command.line > Int32.MaxValue - 6 || command.column < 0 ||
                             String.IsNullOrEmpty(command.path) || String.IsNullOrEmpty(command.version)) return;
@@ -345,6 +351,19 @@ internal sealed class SwiftTreePreviewHost : Form
         send(SwiftTreeWindowsLocalService.WireMessage(new { id = command.id, result = result }));
     }
 
+    private void ReadPage(Request command, Action<byte[]> send)
+    {
+        object result = null;
+        try
+        {
+            result = command.machine == null
+                ? SwiftTreePreviewFile.ReadPage(command.path, command.offset, command.version)
+                : SwiftTreeLinuxPreviewFile.ReadPage(core, command.machine, command.path, command.offset, command.version);
+        }
+        catch (Exception error) { Trace("page/unavailable/" + error.GetType().Name); }
+        send(SwiftTreeWindowsLocalService.WireMessage(new { id = command.id, result = result }));
+    }
+
     private bool OpenPreview(Request request)
     {
         if (ownerProcess.HasExited || exiting) return false;
@@ -388,7 +407,7 @@ internal sealed class SwiftTreePreviewHost : Form
                 if (file.Version != request.version) throw new IOException("Preview file changed.");
                 string text = await Task.Run(() =>
                 {
-                    string prefix = file.ReadRange(SwiftTreePreviewText.PrefixBytes);
+                    string prefix = file.ReadRange(request.paged ? SwiftTreePreviewText.PageBytes : SwiftTreePreviewText.PrefixBytes);
                     if (SwiftTreePreviewText.Fingerprint(prefix) != request.prefixHash)
                         throw new IOException("Preview file changed.");
                     if (request.machine == null) SwiftTreePreviewFile.VerifyPath(request.path, file.Version);
@@ -585,6 +604,8 @@ internal sealed class SwiftTreePreviewHost : Form
         public string action { get; set; }
         public int id { get; set; }
         public int line { get; set; }
+        public int offset { get; set; }
+        public bool paged { get; set; }
         public int column { get; set; }
         public string path { get; set; }
         public string resourceRoot { get; set; }
