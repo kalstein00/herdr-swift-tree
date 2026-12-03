@@ -223,6 +223,12 @@ VS Code Explorer는 파일을 편집기에서 연다. SwiftTree 하단의 제한
 
 Windows NTFS와 SSH Linux 모두 Windows Graphics Capture로 확대 창을 캡처하고 `herdr-app shot`으로 아래쪽 상태를 캡처한다. 두 닫기 방식에서 캡처한 아래쪽 본문과 선택 행을 비교한다.
 
+더블클릭 검증은 트리에 서로 다른 첫 줄 표식이 있는 두 파일을 두고 실행한다. 아래 예제의 좌표와 파일명은 격리 창의 캡처에서 확인한다. SSH 첫 응답을 보류하려면 지연 릴레이를 경유하는 space에서 `--delay-control <릴레이 제어 폴더>`를 추가한다. 보류 중 하단 로딩과 확대 전 상태를 확인하고, 응답을 풀었을 때 같은 파일의 1번 줄이 보이는지와 `Esc` 한 번으로 선택 및 하단 본문이 복원되는지 확인한다.
+
+```powershell
+uv run --isolated --python 3.13 --with pillow --with windows-capture --with winrt-Windows.Media.Ocr --with winrt-Windows.Graphics.Imaging --with winrt-Windows.Storage --with winrt-Windows.Storage.Streams python tests/windows-preview-double-click.py --app $app --window $handle --evidence (Join-Path $scratch 'preview-double-click') --row 1204 138 --file Alpha.txt --marker 'ALPHA FIRST LINE'
+```
+
 미리보기 연결 전환을 검증할 때는 원격 문서를 확대해 둔 채 검증용 새 클라이언트를 연결하고 다른 파일의 원문 읽기를 요청한다. 새 연결을 유지하는 동안 이전 확대 창이 닫히고, Herdr가 입력을 다시 받으며 아래쪽 선택이 유지되는지 확인한다. 이어서 다른 결과를 확대하고 닫아 해당 원문과 포커스 복원을 확인한다.
 
 #### Markdown 확대 미리보기

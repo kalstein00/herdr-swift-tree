@@ -724,6 +724,7 @@ export default class SwiftTree extends View {
         recordRecentFile({ machine, folder: request.resourceRoot }, entry.path, shared, setShared);
       }
       this.previewRequest = null;
+      if (request.expandWhenReady && request.status === null) this.openExpandedPreview(request, cx);
       cx.notify();
     });
   }
@@ -1032,15 +1033,28 @@ export default class SwiftTree extends View {
         const row = visibleRows.get(key);
         const entry = this.currentEntry(root, row);
         if (!entry) return;
+        const previousClick = this.treeClick;
+        this.treeClick = { root, entry };
         this.focus.focus();
         this.selectEntry(entry);
-        if (entry.directory) this.toggle(entry, cx);
-        else this.openFile(entry, cx);
+        if (entry.directory) {
+          this.toggle(entry, cx);
+        } else if (this.treeClickCount === 2 && previousClick?.root === root && previousClick.entry === entry
+            && this.preview?.path === entry.path && !this.preview.searchRoot) {
+          const preview = this.preview;
+          if (this.previewRequest === preview) preview.expandWhenReady = true;
+          else this.openExpandedPreview(preview, cx);
+        } else {
+          this.openFile(entry, cx);
+        }
         cx.notify();
       });
 
     const browser = this.showingContentSearch && this.contentSearch ? this.contentSearch.render(colors, this.preview != null) : root
       ? v_flex().relative().flex_1().min_h(0).p(6)
+        .on_mouse_down("left", event => {
+          this.treeClickCount = event.click_count;
+        })
         .child(list)
         .child(Scrollbar.vertical("swifttree-rows").absolute().inset_0())
       : this.renderChooser(this.scope, colors);
