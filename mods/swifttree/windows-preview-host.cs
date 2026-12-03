@@ -22,6 +22,7 @@ internal sealed class SwiftTreePreviewHost : Form
     private readonly string build;
     private readonly TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
     private readonly string tracePath = Environment.GetEnvironmentVariable("SWIFTTREE_PREVIEW_TRACE");
+    private readonly string documentShortcut = SwiftTreeWindowsLocalService.NewPassword();
     private readonly object traceGate = new object();
     private readonly SwiftTreeWindowsCoreBridge core;
     private readonly WebView2 web = new WebView2 { Dock = DockStyle.Fill };
@@ -126,6 +127,25 @@ internal sealed class SwiftTreePreviewHost : Form
             core.AddWebResourceRequestedFilter(SwiftTreeHtmlPreview.Filter, CoreWebView2WebResourceContext.All,
                 CoreWebView2WebResourceRequestSourceKinds.All);
             core.WebResourceRequested += ServeHtmlResource;
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(@"
+if (window !== top && parent === top && location.hostname.endsWith('.swifttree-document.invalid')) {
+  // Capture these before the document's own scripts can change its prototypes.
+  const post = parent.postMessage.bind(parent);
+  const press = Object.fromEntries(['repeat', 'ctrlKey', 'altKey', 'shiftKey', 'metaKey', 'key'].map(name =>
+    [name, Function.call.bind(Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, name).get)]));
+  const prevent = Function.call.bind(Event.prototype.preventDefault);
+  const stop = Function.call.bind(Event.prototype.stopImmediatePropagation);
+  window.addEventListener('keydown', event => {
+    if (!event.isTrusted || press.repeat(event) || !press.ctrlKey(event) || press.altKey(event) ||
+        press.shiftKey(event) || press.metaKey(event)) return;
+    const key = press.key(event);
+    if (key !== 'g' && key !== 'G') return;
+    prevent(event);
+    stop(event);
+    post('" + documentShortcut + @"', 'https://" + WebHost + @"');
+  }, true);
+}");
+            if (exiting) return;
             core.Navigate(PageAddress);
         }
         catch (Exception) { if (!exiting) WebViewFailed(); }
@@ -419,7 +439,8 @@ internal sealed class SwiftTreePreviewHost : Form
                 var htmlSource = browserDocument == null ? null : new StringBuilder(text);
                 html = browserDocument;
                 Post(new { action = "begin", id = revision, name = request.name, markdown = request.IsMarkdown,
-                    html = browserDocument == null ? null : browserDocument.Address, text = text });
+                    html = browserDocument == null ? null : browserDocument.Address,
+                    documentShortcut = browserDocument == null ? null : documentShortcut, text = text });
                 Trace("document/prefix");
                 int rangeBytes = request.machine == null ? SwiftTreePreviewText.RangeBytes : SwiftTreeLinuxPreviewFile.RangeBytes;
                 while (!file.AtEnd)

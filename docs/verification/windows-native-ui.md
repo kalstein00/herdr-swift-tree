@@ -237,6 +237,12 @@ uv run --isolated --python 3.13 --with pillow --with windows-capture --with winr
 uv run --isolated --python 3.13 --with pillow --with windows-capture --with winrt-Windows.Media.Ocr --with winrt-Windows.Graphics.Imaging --with winrt-Windows.Storage --with winrt-Windows.Storage.Streams python tests/windows-preview-go-to-line.py --app $app --window $handle --evidence (Join-Path $scratch 'preview-go-to-line') --row 1204 245
 ```
 
+Document에서 줄 이동을 확인하려면 여러 화면 분량의 `Journey.html`과 `Journey.md`를 준비한다. 첫 제목은 `DOCUMENT START PROOF`, 중간 스크롤 구간의 문단은 `SCROLL POSITION PROOF`로 시작하고, 120번 줄에는 `SOURCE TARGET PROOF`를 둔다. Markdown의 두 번째 제목은 `OUTLINE DESTINATION PROOF`로 지정한다. 아래 명령을 두 형식과 NTFS·SSH에서 실행한다. 파일 행 좌표는 각 트리에 맞춘다. 테스트는 본문을 클릭한 뒤 스크롤하고, `Ctrl+G`를 `Esc`로 취소한 전후의 본문을 픽셀 단위로 비교한다. 다시 확정하면 Source의 120번 줄을 확인하며, Markdown에서는 제목 목차도 조작한다.
+
+```powershell
+uv run --isolated --python 3.13 --with pillow --with windows-capture --with winrt-Windows.Media.Ocr --with winrt-Windows.Graphics.Imaging --with winrt-Windows.Storage --with winrt-Windows.Storage.Streams python tests/windows-preview-document-line.py --app $app --window $handle --evidence (Join-Path $scratch 'preview-document-line') --row 1204 245 --file Journey.html
+```
+
 #### Markdown 확대 미리보기
 
 헤딩, 목록, 표, 코드 펜스, Mermaid, 인라인·블록 수식과 문서 하단 헤딩을 가리키는 참조 링크가 들어 있는 `.md`를 준비한다. 다른 제목을 가진 `.markdown`과 일반 `.txt`도 같은 루트에 둔다.

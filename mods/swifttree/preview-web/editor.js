@@ -45,15 +45,18 @@ function editorState(text) {
 const editor = new EditorView({ parent: sourceView, state: editorState("") });
 let current;
 let pendingLine;
+let lineFormOrigin;
 
 function closeLineForm() {
   lineForm.hidden = true;
   pendingLine = undefined;
+  lineFormOrigin = undefined;
 }
 
 function openLineForm() {
-  if (!current || sourceView.hidden) return;
-  closeLineForm();
+  if (!current) return;
+  if (lineForm.hidden) lineFormOrigin = document.activeElement;
+  pendingLine = undefined;
   lineNumber.value = "";
   lineNumber.removeAttribute("aria-invalid");
   lineMessage.textContent = "";
@@ -90,6 +93,7 @@ function goToLine(number) {
     return;
   }
   closeLineForm();
+  if (sourceView.hidden) setView(false);
   const position = doc.line(number).from;
   editor.dispatch({
     selection: { anchor: position },
@@ -120,8 +124,9 @@ lineNumber.addEventListener("input", () => {
 
 function escapePreview() {
   if (!lineForm.hidden) {
+    const origin = lineFormOrigin;
     closeLineForm();
-    editor.focus();
+    if (origin?.isConnected) origin.focus({ preventScroll: true });
   } else if (current) {
     bridge.postMessage(`close:${current.id}`);
   }
@@ -204,6 +209,7 @@ bridge.addEventListener("message", ({ data }) => {
         id: data.id,
         markdown: data.markdown,
         html: data.html,
+        documentShortcut: data.documentShortcut,
         sourceEndsInCR: data.text.endsWith("\r"),
         parts: [],
       };
@@ -266,4 +272,10 @@ window.addEventListener("keydown", event => {
   if (go) openLineForm();
   else escapePreview();
 }, true);
+window.addEventListener("message", event => {
+  if (documentView.hidden || !current?.documentShortcut || event.data !== current.documentShortcut) return;
+  const frame = documentView.querySelector("iframe");
+  if (frame && frame === document.activeElement && event.source === frame.contentWindow
+      && event.origin === new URL(current.html).origin) openLineForm();
+});
 bridge.postMessage("ready");
