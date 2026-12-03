@@ -18,6 +18,12 @@
     </div>
     <span id="state" role="status">Read-only</span>
   </header>
+  <form id="go-to-line" hidden aria-label="Go to Line">
+    <label for="line-number">Go to Line</label>
+    <input id="line-number" type="text" inputmode="numeric" autocomplete="off" aria-describedby="line-message">
+    <button type="submit">Go</button>
+    <span id="line-message" role="status"></span>
+  </form>
   <div id="views">
     <main id="editor" aria-label="File content"></main>
     <nav id="document-outline" aria-label="Document outline" hidden></nav>

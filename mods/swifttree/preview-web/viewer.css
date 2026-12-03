@@ -11,6 +11,8 @@ body > header { display: flex; align-items: center; gap: 1rem; padding: 0.55rem 
 #state { flex: none; color: GrayText; }
 #views { position: relative; flex: 1; min-height: 0; }
 #views > main { position: absolute; inset: 0; }
+#go-to-line { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; padding: 0.5rem 0.9rem; }
+#line-number { inline-size: 8ch; }
 [hidden] { display: none !important; }
 #view-mode { display: flex; gap: 0.25rem; }
 #view-mode button {

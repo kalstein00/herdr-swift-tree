@@ -60,7 +60,7 @@ internal sealed class SwiftTreePreviewHost : Form
             if (args.KeyCode != Keys.Escape) return;
             args.Handled = true;
             int revision = generation;
-            BeginInvoke(new Action(() => { if (revision == generation) HidePreview(); }));
+            BeginInvoke(new Action(() => { if (revision == generation) EscapePreview(); }));
         };
     }
 
@@ -544,8 +544,14 @@ internal sealed class SwiftTreePreviewHost : Form
     protected override bool ProcessCmdKey(ref Message message, Keys keys)
     {
         if (keys != Keys.Escape) return base.ProcessCmdKey(ref message, keys);
-        HidePreview();
+        EscapePreview();
         return true;
+    }
+
+    private void EscapePreview()
+    {
+        if (ready && !status.Visible) Post(new { action = "escape", id = generation });
+        else HidePreview();
     }
 
     private void ExitHost()

@@ -231,6 +231,12 @@ uv run --isolated --python 3.13 --with pillow --with windows-capture --with winr
 
 미리보기 연결 전환을 검증할 때는 원격 문서를 확대해 둔 채 검증용 새 클라이언트를 연결하고 다른 파일의 원문 읽기를 요청한다. 새 연결을 유지하는 동안 이전 확대 창이 닫히고, Herdr가 입력을 다시 받으며 아래쪽 선택이 유지되는지 확인한다. 이어서 다른 결과를 확대하고 닫아 해당 원문과 포커스 복원을 확인한다.
 
+원문 줄 이동은 7,000줄의 `Lines.txt`에서 확인한다. 첫 줄은 화면 폭보다 길게 만들고, 3500번 줄에 `MIDDLE TARGET PROOF`, 7000번 줄에 `FINAL TARGET PROOF`를 넣는다. 파일 끝에는 추가 줄바꿈을 넣지 않는다. 아래 예제에서 `--row`에 실제 파일 행 좌표를 지정한다. SSH에서 뒤쪽 읽기를 보류하는 실행은 `--delay-control <릴레이 제어 폴더> --trace <SWIFTTREE_PREVIEW_TRACE 경로>`를 추가하고, 응답을 풀 때까지 읽기가 끝나지 않도록 파일 중간에 충분한 분량을 둔다. 저장된 캡처에서 줄 번호, 같은 줄의 본문, 취소 위치, 유효 범위, 두 검색 일치를 대조한다.
+
+```powershell
+uv run --isolated --python 3.13 --with pillow --with windows-capture --with winrt-Windows.Media.Ocr --with winrt-Windows.Graphics.Imaging --with winrt-Windows.Storage --with winrt-Windows.Storage.Streams python tests/windows-preview-go-to-line.py --app $app --window $handle --evidence (Join-Path $scratch 'preview-go-to-line') --row 1204 245
+```
+
 #### Markdown 확대 미리보기
 
 헤딩, 목록, 표, 코드 펜스, Mermaid, 인라인·블록 수식과 문서 하단 헤딩을 가리키는 참조 링크가 들어 있는 `.md`를 준비한다. 다른 제목을 가진 `.markdown`과 일반 `.txt`도 같은 루트에 둔다.

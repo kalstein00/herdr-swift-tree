@@ -15,6 +15,9 @@ const documentOutline = document.querySelector("#document-outline");
 const viewMode = document.querySelector("#view-mode");
 const showDocument = document.querySelector("#show-document");
 const showSource = document.querySelector("#show-source");
+const lineForm = document.querySelector("#go-to-line");
+const lineNumber = document.querySelector("#line-number");
+const lineMessage = document.querySelector("#line-message");
 connectOutlineSplitter(document.querySelector("#views"), document.querySelector("#outline-splitter"));
 const language = new Compartment();
 const sourceUpdate = Annotation.define();
@@ -31,7 +34,7 @@ function editorState(text) {
       EditorView.editable.of(false),
       EditorView.contentAttributes.of({ tabindex: "0" }),
       EditorState.changeFilter.of(transaction => transaction.annotation(sourceUpdate) === true),
-      keymap.of([...searchKeymap, ...defaultKeymap]),
+      keymap.of([...searchKeymap.filter(binding => binding.key !== "Mod-g"), ...defaultKeymap]),
       search({ top: true }),
       syntaxHighlighting(defaultHighlightStyle),
       language.of([]),
@@ -41,8 +44,91 @@ function editorState(text) {
 
 const editor = new EditorView({ parent: sourceView, state: editorState("") });
 let current;
+let pendingLine;
+
+function closeLineForm() {
+  lineForm.hidden = true;
+  pendingLine = undefined;
+}
+
+function openLineForm() {
+  if (!current || sourceView.hidden) return;
+  closeLineForm();
+  lineNumber.value = "";
+  lineNumber.removeAttribute("aria-invalid");
+  lineMessage.textContent = "";
+  lineForm.hidden = false;
+  lineNumber.focus({ preventScroll: true });
+}
+
+function appendSourceParts() {
+  if (!current.parts.length) return;
+  let tail = current.parts.join("");
+  current.parts.length = 0;
+  const endsInCR = tail.endsWith("\r");
+  if (current.sourceEndsInCR && tail.startsWith("\n")) tail = tail.slice(1);
+  current.sourceEndsInCR = endsInCR;
+  if (!tail) return;
+  editor.dispatch({ changes: { from: editor.state.doc.length, insert: tail }, annotations: sourceUpdate.of(true) });
+}
+
+function goToLine(number) {
+  appendSourceParts();
+  const doc = editor.state.doc;
+  if (number < 1 || number > doc.lines || (!current.complete && number === doc.lines)) {
+    if (!current.complete && number >= 1) {
+      pendingLine = number;
+      lineMessage.textContent = "Loading line…";
+      return;
+    }
+    pendingLine = undefined;
+    lineNumber.setAttribute("aria-invalid", "true");
+    lineMessage.textContent = current.complete
+      ? `Enter a line from 1 to ${doc.lines}.`
+      : "Enter a positive whole line number.";
+    lineNumber.focus({ preventScroll: true });
+    return;
+  }
+  closeLineForm();
+  const position = doc.line(number).from;
+  editor.dispatch({
+    selection: { anchor: position },
+    effects: EditorView.scrollIntoView(position, { y: "center", x: "start" }),
+  });
+  editor.focus();
+}
+
+lineForm.addEventListener("submit", event => {
+  event.preventDefault();
+  const value = lineNumber.value.trim();
+  const number = Number(value);
+  if (!/^\d+$/.test(value)) {
+    pendingLine = undefined;
+    lineNumber.setAttribute("aria-invalid", "true");
+    lineMessage.textContent = "Enter a positive whole line number.";
+    return;
+  }
+  lineNumber.removeAttribute("aria-invalid");
+  goToLine(number);
+});
+
+lineNumber.addEventListener("input", () => {
+  pendingLine = undefined;
+  lineNumber.removeAttribute("aria-invalid");
+  lineMessage.textContent = "";
+});
+
+function escapePreview() {
+  if (!lineForm.hidden) {
+    closeLineForm();
+    editor.focus();
+  } else if (current) {
+    bridge.postMessage(`close:${current.id}`);
+  }
+}
 
 function setView(showRendered) {
+  if (showRendered) closeLineForm();
   sourceView.hidden = showRendered;
   documentView.hidden = !showRendered;
   documentView.inert = !showRendered;
@@ -110,6 +196,7 @@ async function showLanguage(name, document) {
 bridge.addEventListener("message", ({ data }) => {
   switch (data.action) {
     case "begin":
+      closeLineForm();
       filename.textContent = data.name;
       status.textContent = "Reading file…";
       resetDocument();
@@ -117,7 +204,7 @@ bridge.addEventListener("message", ({ data }) => {
         id: data.id,
         markdown: data.markdown,
         html: data.html,
-        prefixEndsInCR: data.text.endsWith("\r"),
+        sourceEndsInCR: data.text.endsWith("\r"),
         parts: [],
       };
       viewMode.hidden = !(current.markdown || current.html);
@@ -131,14 +218,20 @@ bridge.addEventListener("message", ({ data }) => {
       void showLanguage(data.name, current);
       break;
     case "append":
-      if (current?.id === data.id) current.parts.push(data.text);
+      if (current?.id === data.id) {
+        current.parts.push(data.text);
+        if (pendingLine !== undefined) goToLine(pendingLine);
+      }
       break;
     case "complete": {
       if (current?.id !== data.id) return;
-      let tail = current.parts.join("");
-      current.parts.length = 0;
-      if (current.prefixEndsInCR && tail.startsWith("\n")) tail = tail.slice(1);
-      if (tail) editor.dispatch({ changes: { from: editor.state.doc.length, insert: tail }, annotations: sourceUpdate.of(true) });
+      appendSourceParts();
+      current.complete = true;
+      if (pendingLine !== undefined) {
+        const number = pendingLine;
+        pendingLine = undefined;
+        goToLine(number);
+      }
       if (current.markdown || current.html) {
         status.textContent = "Rendering document…";
         void renderDocument(current);
@@ -148,6 +241,7 @@ bridge.addEventListener("message", ({ data }) => {
       break;
     }
     case "clear":
+      closeLineForm();
       resetDocument();
       current = null;
       filename.textContent = "";
@@ -158,13 +252,18 @@ bridge.addEventListener("message", ({ data }) => {
       sourceView.hidden = false;
       editor.setState(editorState(""));
       break;
+    case "escape":
+      if (current?.id === data.id) escapePreview();
+      break;
   }
 });
 
 window.addEventListener("keydown", event => {
-  if (event.key !== "Escape") return;
+  const go = event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey && event.key.toLowerCase() === "g";
+  if (event.key !== "Escape" && !go) return;
   event.preventDefault();
   event.stopImmediatePropagation();
-  if (current) bridge.postMessage(`close:${current.id}`);
+  if (go) openLineForm();
+  else escapePreview();
 }, true);
 bridge.postMessage("ready");
