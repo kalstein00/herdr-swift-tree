@@ -46,6 +46,10 @@ The **Files** button toggles the SwiftTree panel.
 
 Open a local Windows or SSH Linux space and select **Files**. SwiftTree uses the active terminal's current directory as the browsing root. If that directory is unavailable, it uses the space folder or your previous selection. Use **Open folder** to choose a local folder or enter an absolute path on the SSH machine. New terminals keep Herdr's configured starting directory.
 
+![Expanded docs and src folders below the Files button](docs/screenshots/file-tree.png)
+
+Open **Files** and click a folder to reveal its files.
+
 - Click a folder to expand it. With the tree focused, use `↑` and `↓` to select rows and `Home` or `End` to select the first or last visible tree entry. Use `→` or `Enter` to open a collapsed folder. Use `←` to collapse an open folder or move to its parent.
 - Folders appear first, with numeric-aware name sorting within each type. Running `cd` or focusing another terminal pane updates the browsing root. UTF-8 names on SSH use the same sort order as local names.
 - Open folders refresh automatically when entries are created, deleted, moved, or renamed. If Windows misses a filesystem notification, SwiftTree reads the open lists again. Healthy local watches avoid re-reading idle folders.
@@ -55,6 +59,14 @@ On SSH, the first expansion reads both the folder and its watch baseline. The ex
 
 **Loading folder…** appears while the Windows worker starts for the first SSH read. **Disconnected · Showing last known contents** appears when SSH disconnects. You can still scroll loaded folders and read an open preview. An unopened folder shows **Available after reconnecting**. When the connection returns, SwiftTree re-reads open folders and retains selection and scroll position for entries that still exist. [SSH recovery verification](docs/verification/ssh-recovery.md)
 
+![Files panel showing Keep.txt in the expanded Alpha folder during an SSH outage](docs/screenshots/ssh-disconnected.png)
+
+During the outage, the expanded **Alpha** folder still shows **Keep.txt**.
+
+![Files panel showing Fresh.txt and Keep.txt in Alpha after SSH reconnects](docs/screenshots/ssh-reconnected.png)
+
+After reconnection, the same folder also shows the new **Fresh.txt**.
+
 You can keep scrolling and navigating with the keyboard while Git checkout or Perforce sync runs. Open folders reflect the resulting changes. [Bulk file change verification](docs/verification/vcs-bulk.md)
 
 Windows junctions and Linux symlinks to directories outside the root can be expanded and watched. Multiple links to the same directory can be expanded independently. A link back to a directory already visited in the current branch shows **Circular link** and stops that branch. [External link verification](docs/verification/external-links.md)
@@ -63,11 +75,27 @@ Windows junctions and Linux symlinks to directories outside the root can be expa
 
 Click a file or select it and press `Enter` to open a read-only preview below the tree. The preview's **×** closes it and keeps the tree selection. Click the file again or press `Enter` to reopen it. Arrow keys move the selection. A partial inline preview shows **Showing the start of the file**.
 
+![Read-only inline preview of garden.js with the Expand button](docs/screenshots/inline-preview.png)
+
+Open a file to read it in the lower preview, then select **Expand** to open a larger view.
+
 Drag the horizontal divider above the preview up to make the preview taller or down to make it shorter. SwiftTree remembers the last height ratio across workspaces and search results in the same Herdr profile, including after a window resize or an app restart.
 
 Select **Expand** to open the current file from its first line in the center of the Herdr window. Local and SSH files can be read to the end, including files over 1 MiB. **Source** mode has line numbers and syntax highlighting for supported languages, with text selection and copying. Press `Ctrl+F` to search or `Ctrl+End` to jump to the end. Press `Esc` or select **×** to return to the previous inline preview position. Reopen the file from Files to load its current contents after a remote reconnect or a change during reading.
 
+![Expanded garden.js preview with line numbers and syntax highlighting](docs/screenshots/expanded-source.png)
+
+The expanded preview shows source with line numbers and syntax highlighting.
+
+For `.html` and `.htm` files, **Expand** opens the rendered page in **Document**. Select **Source** to read the HTML.
+
+![Rendered garden.html with the Document and Source controls](docs/screenshots/expanded-html.png)
+
 For `.md` and `.markdown` files, the expanded **Document** tab renders headings, lists, tables, code blocks, internal links, Mermaid diagrams, and math. **Source** opens the same file as read-only text. Inline previews show source text.
+
+![Expanded Markdown preview with an outline on the left and rendered content on the right](docs/screenshots/expanded-markdown.png)
+
+In Markdown **Document** view, select a heading in the outline to jump to that section.
 
 Select a heading in the left outline to jump to it in the document. Documents without headings and the **Source** view use the full window width.
 
@@ -83,6 +111,10 @@ Press `Ctrl+P` in a local Windows or SSH Linux space using the SwiftTree layout.
 
 Filename matches are ranked as exact, prefix, contiguous, and then ordered but non-contiguous matches. The starts of words separated by hyphens, periods, or changes in capitalization receive a higher score. For example, `trows` finds `tree-rows.js`. Double quotes require a contiguous match, as in `"rs"`. Matching is case-insensitive.
 
+![Ctrl+P picker showing the garden query, matching filenames, and relative paths](docs/screenshots/filename-search.png)
+
+Type `garden` in the `Ctrl+P` picker to see matching filenames and their relative paths.
+
 Relative paths distinguish files with the same name. Type `server/con` to narrow by relative path. SwiftTree shows up to 512 top matches. Use the arrow keys and `Enter`, or click a result, to open its preview. `Esc` closes the picker and restores focus.
 
 With no query, Ctrl+P shows files you recently opened on the same machine and browsing root, newest first. Opening a preview from the tree, filename search, or content search updates the order. Moving the selection leaves it as it was. While the file list is loading, you can type part of a name to reopen a recent file. Once the list is ready, query matches appear in relevance order. The same Herdr profile restores history for each root when it restarts.
@@ -94,6 +126,10 @@ When ripgrep is unavailable, filename search uses the platform's directory listi
 ## Search file contents
 
 Press `Ctrl+Shift+F` in the SwiftTree layout to open **Search** in the Files panel. Ripgrep (`rg`) must be available to Herdr on the machine being searched. Pause typing or press `Enter` to run a case-insensitive literal search. Results show relative paths, line numbers, and matching excerpts grouped by file.
+
+![Matches for soil grouped by file, with the selected result in the lower preview](docs/screenshots/content-search.png)
+
+Search for `soil` with `Ctrl+Shift+F`, then select a matching line to open it in the lower preview.
 
 Changing the query cancels the previous content search. Folder watches continue while the search runs.
 
@@ -110,6 +146,10 @@ Matches beyond the start of a large file show **Around the matching line** in th
 ## SSH diagnostics
 
 Click the debug icon at the right end of the Files header to open **SSH Diagnostics**. Hover over the icon to see its label. Recording is off by default. For a startup problem, select **Start Recording**, reopen Herdr, and open the affected SSH folder. Select **Stop Recording** after reproducing the issue. **Stopping recording…** stays visible until pending writes complete. The recording preference persists across restarts.
+
+![SSH Diagnostics dialog with Start Recording and Copy Log](docs/screenshots/ssh-diagnostics.png)
+
+Select **Start Recording** to begin recording and **Copy Log** to copy the log.
 
 The log records Windows worker and persistent `hc connect` readiness, folder reads, and watch failures and recovery. `core_connect` uses the worker's connection-ready timestamp. File search records the overall outcome as `filename_search` and stage events as `filename_scan`, `filename_supplement`, `filename_fallback`, `filename_page`, and `filename_cleanup`. Results can appear during cleanup. Closing the picker records an active request as `cancelled`.
 
