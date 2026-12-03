@@ -46,6 +46,10 @@ foreach ($name in @('Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.W
 }
 Copy-Item -LiteralPath (Join-Path $sdk "$architecture/WebView2Loader.dll") -Destination $destination
 Copy-Item -LiteralPath (Join-Path $sdk 'LICENSE.txt'),(Join-Path $sdk 'NOTICE.txt') -Destination $destination
+if ($PSEdition -eq 'Desktop') {
+    # Use the archive module that ships with Windows PowerShell and targets .NET Framework.
+    Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Archive/Microsoft.PowerShell.Archive.psd1') -Force
+}
 Expand-Archive -LiteralPath (Join-Path $source 'preview-web/site.zip') -DestinationPath (Join-Path $destination 'site') -Force
 
 $preview = Join-Path $destination 'swifttree-preview.exe'
