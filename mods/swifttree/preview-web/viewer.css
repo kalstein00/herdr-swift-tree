@@ -26,7 +26,7 @@ body > header { display: flex; align-items: center; gap: 1rem; padding: 0.55rem 
 }
 #view-mode button[aria-pressed="true"] { background: ButtonFace; border-color: GrayText; }
 #document-view { overflow: auto; contain: paint; }
-#document-outline {
+.preview-outline {
   display: none;
   position: absolute;
   inset: 0 auto 0 0;
@@ -44,15 +44,16 @@ body > header { display: flex; align-items: center; gap: 1rem; padding: 0.55rem 
   touch-action: none;
 }
 #outline-splitter:hover, #outline-splitter:focus-visible { background: color-mix(in srgb, Highlight 30%, Canvas); }
-.outline-fits > #document-outline, .outline-fits > #document-outline:not([hidden]) + #outline-splitter { display: block; }
-.outline-fits > #document-outline:not([hidden]) ~ #document-view {
+.outline-fits > .preview-outline, .outline-fits > .preview-outline:not([hidden]) ~ #outline-splitter { display: block; }
+.outline-fits > #document-outline:not([hidden]) ~ #document-view,
+.outline-fits > #source-outline:not([hidden]) ~ #editor {
   inset-inline-start: calc(var(--outline-width) + var(--outline-divider));
 }
-#document-outline ul { list-style: none; margin: 0; padding: 0.5rem; }
-#document-outline button {
+.preview-outline ul { list-style: none; margin: 0; padding: 0.5rem; }
+.preview-outline button {
   width: 100%;
   padding: 0.4rem 0.5rem;
-  padding-inline-start: calc(0.5rem + var(--level) * 0.8rem);
+  padding-inline-start: calc(0.5rem + var(--level, 0) * 0.8rem);
   border: 0;
   border-radius: 4px;
   background: transparent;
@@ -62,8 +63,8 @@ body > header { display: flex; align-items: center; gap: 1rem; padding: 0.55rem 
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-#document-outline button:hover { background: ButtonFace; }
-#document-outline button[aria-current="location"] { color: HighlightText; background: Highlight; }
+.preview-outline button:hover { background: ButtonFace; }
+.preview-outline button[aria-current="location"] { color: HighlightText; background: Highlight; }
 /* Mermaid measures its hidden canvases while the user reads the source. */
 #document-view[hidden] { display: block !important; visibility: hidden; opacity: 0; }
 #document-view:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }

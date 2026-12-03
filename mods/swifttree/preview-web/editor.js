@@ -4,6 +4,7 @@ import { languages } from "@codemirror/language-data";
 import { search, searchKeymap } from "@codemirror/search";
 import { Annotation, Compartment, EditorState } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
+import { functionEntries, supportsFunctionOutline } from "./function-outline.js";
 import { connectOutlineSplitter } from "./outline-splitter.js";
 
 const bridge = window.chrome.webview;
@@ -12,13 +13,15 @@ const status = document.querySelector("#state");
 const sourceView = document.querySelector("#editor");
 const documentView = document.querySelector("#document-view");
 const documentOutline = document.querySelector("#document-outline");
+const sourceOutline = document.querySelector("#source-outline");
+const outlineSplitter = document.querySelector("#outline-splitter");
 const viewMode = document.querySelector("#view-mode");
 const showDocument = document.querySelector("#show-document");
 const showSource = document.querySelector("#show-source");
 const lineForm = document.querySelector("#go-to-line");
 const lineNumber = document.querySelector("#line-number");
 const lineMessage = document.querySelector("#line-message");
-connectOutlineSplitter(document.querySelector("#views"), document.querySelector("#outline-splitter"));
+connectOutlineSplitter(document.querySelector("#views"), outlineSplitter);
 const language = new Compartment();
 const sourceUpdate = Annotation.define();
 const editorTheme = EditorView.theme({}, { dark: matchMedia("(prefers-color-scheme: dark)").matches });
@@ -132,12 +135,19 @@ function escapePreview() {
   }
 }
 
+function syncSourceOutline() {
+  sourceOutline.hidden = sourceView.hidden || !sourceOutline.firstElementChild;
+  outlineSplitter.setAttribute("aria-controls", sourceOutline.hidden ? "document-outline" : "source-outline");
+  outlineSplitter.setAttribute("aria-label", sourceOutline.hidden ? "Document outline width" : "Function outline width");
+}
+
 function setView(showRendered) {
   if (showRendered) closeLineForm();
   sourceView.hidden = showRendered;
   documentView.hidden = !showRendered;
   documentView.inert = !showRendered;
   current?.renderedMarkdown?.setVisible(showRendered);
+  syncSourceOutline();
   showDocument.setAttribute("aria-pressed", showRendered);
   showSource.setAttribute("aria-pressed", !showRendered);
   if (showRendered) documentView.focus({ preventScroll: true });
@@ -148,6 +158,46 @@ function resetDocument() {
   current?.renderedMarkdown?.dispose();
   documentView.replaceChildren();
   documentView.scrollTop = 0;
+  sourceOutline.replaceChildren();
+  syncSourceOutline();
+}
+
+function buildFunctionOutline(request) {
+  const { outlineLanguage, outlineParser } = request;
+  const source = editor.state.doc.toString();
+  const parse = outlineParser.startParse(source);
+  function advance() {
+    if (current !== request) return;
+    const until = performance.now() + 8;
+    let tree;
+    do {
+      tree = parse.advance();
+    } while (!tree && performance.now() < until);
+    if (!tree) {
+      requestAnimationFrame(advance);
+      return;
+    }
+    const entries = functionEntries(tree, source, outlineLanguage);
+    if (!entries.length) return;
+    const list = document.createElement("ul");
+    for (const { label, offset } of entries) {
+      const item = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.addEventListener("click", () => {
+        if (current !== request) return;
+        list.querySelector('[aria-current="location"]')?.removeAttribute("aria-current");
+        button.setAttribute("aria-current", "location");
+        goToLine(editor.state.doc.lineAt(offset).number);
+      });
+      item.append(button);
+      list.append(item);
+    }
+    sourceOutline.replaceChildren(list);
+    syncSourceOutline();
+  }
+  requestAnimationFrame(advance);
 }
 
 function acknowledgeViewLayout(request) {
@@ -183,7 +233,7 @@ async function renderDocument(request) {
   }
 }
 
-async function showLanguage(name, document) {
+async function showLanguage(name, request) {
   const basename = name.toLowerCase();
   const aliases = new Map([[".bashrc", "file.sh"], [".profile", "file.sh"], [".bash_profile", "file.sh"],
     ["config.ru", "file.rb"], [".ts", "file.ts"], [".tsx", "file.tsx"], [".js", "file.js"]]);
@@ -192,7 +242,13 @@ async function showLanguage(name, document) {
   if (!description) return;
   try {
     const support = await description.load();
-    if (current === document) editor.dispatch({ effects: language.reconfigure(support) });
+    if (current !== request) return;
+    editor.dispatch({ effects: language.reconfigure(support) });
+    if (supportsFunctionOutline(description.name)) {
+      request.outlineLanguage = description.name;
+      request.outlineParser = support.language.parser;
+      if (request.complete) buildFunctionOutline(request);
+    }
   } catch {
     // The file remains available as plain text if a grammar fails to load.
   }
@@ -233,6 +289,7 @@ bridge.addEventListener("message", ({ data }) => {
       if (current?.id !== data.id) return;
       appendSourceParts();
       current.complete = true;
+      if (current.outlineParser) buildFunctionOutline(current);
       if (pendingLine !== undefined) {
         const number = pendingLine;
         pendingLine = undefined;

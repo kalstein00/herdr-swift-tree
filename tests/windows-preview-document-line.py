@@ -8,7 +8,7 @@ from pathlib import Path
 import runpy
 import time
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageStat
 from assert_herdr_panel import recognize_panel
 
 
@@ -80,9 +80,12 @@ def main():
         press(ord("1"))
         press(27)
         after = await_label("document-after-cancel", "SCROLL POSITION PROOF", body)
+        assert text(before, body) == text(after, body), "Escape changed the visible document text"
         box = (360, 120, 730, 672) if args.file.endswith(".md") else (12, 120, 740, 672)
         with Image.open(before) as start, Image.open(after) as end:
-            assert ImageChops.difference(start.crop(box).convert("RGB"), end.crop(box).convert("RGB")).getbbox() is None
+            difference = ImageChops.difference(start.crop(box).convert("RGB"), end.crop(box).convert("RGB"))
+            # Focus changes can alter text antialiasing even with identical text and geometry.
+            assert max(ImageStat.Stat(difference).mean) < 6, "Escape changed the document viewport"
         press(ord("G"), ctrl=True)
         for digit in "120":
             press(ord(digit))

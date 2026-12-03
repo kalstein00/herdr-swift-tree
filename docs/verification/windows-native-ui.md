@@ -237,11 +237,13 @@ uv run --isolated --python 3.13 --with pillow --with windows-capture --with winr
 uv run --isolated --python 3.13 --with pillow --with windows-capture --with winrt-Windows.Media.Ocr --with winrt-Windows.Graphics.Imaging --with winrt-Windows.Storage --with winrt-Windows.Storage.Streams python tests/windows-preview-go-to-line.py --app $app --window $handle --evidence (Join-Path $scratch 'preview-go-to-line') --row 1204 245
 ```
 
-Document에서 줄 이동을 확인하려면 여러 화면 분량의 `Journey.html`과 `Journey.md`를 준비한다. 첫 제목은 `DOCUMENT START PROOF`, 중간 스크롤 구간의 문단은 `SCROLL POSITION PROOF`로 시작하고, 120번 줄에는 `SOURCE TARGET PROOF`를 둔다. Markdown의 두 번째 제목은 `OUTLINE DESTINATION PROOF`로 지정한다. 아래 명령을 두 형식과 NTFS·SSH에서 실행한다. 파일 행 좌표는 각 트리에 맞춘다. 테스트는 본문을 클릭한 뒤 스크롤하고, `Ctrl+G`를 `Esc`로 취소한 전후의 본문을 픽셀 단위로 비교한다. 다시 확정하면 Source의 120번 줄을 확인하며, Markdown에서는 제목 목차도 조작한다.
+Document에서 줄 이동을 확인하려면 여러 화면 분량의 `Journey.html`과 `Journey.md`를 준비한다. 첫 제목은 `DOCUMENT START PROOF`, 중간 스크롤 구간의 문단은 `SCROLL POSITION PROOF`로 시작하고, 120번 줄에는 `SOURCE TARGET PROOF`를 둔다. Markdown의 두 번째 제목은 `OUTLINE DESTINATION PROOF`로 지정한다. 아래 명령을 두 형식과 NTFS·SSH에서 실행한다. 파일 행 좌표는 각 트리에 맞춘다. 테스트는 본문을 클릭한 뒤 스크롤하고, `Ctrl+G`를 `Esc`로 취소한 전후의 본문 텍스트와 위치를 캡처에서 대조한다. 다시 확정하면 Source의 120번 줄을 확인하며, Markdown에서는 제목 목차도 조작한다.
 
 ```powershell
 uv run --isolated --python 3.13 --with pillow --with windows-capture --with winrt-Windows.Media.Ocr --with winrt-Windows.Graphics.Imaging --with winrt-Windows.Storage --with winrt-Windows.Storage.Streams python tests/windows-preview-document-line.py --app $app --window $handle --evidence (Join-Path $scratch 'preview-document-line') --row 1204 245 --file Journey.html
 ```
+
+함수 개요는 JavaScript의 이름 붙은 화살표 함수, 이름 없는 콜백, 두 클래스의 동명 메서드와 Python의 중첩 함수 및 동명 메서드로 확인한다. 선언 사이에 여러 화면 분량의 줄을 두고 대상 선언의 줄 번호와 본문을 각자 기록한다. `tests/windows-preview-function-outline.py`에 파일 행 좌표, `--labels`로 원문 순서의 개요 항목, 선택할 항목마다 `--entry <개요의 클릭 Y좌표> <줄 번호> <선언 본문>`을 전달한다. 좌표는 해당 창의 캡처에서 확인한다. 같은 창에서 함수가 없는 파일을 열고 `--plain-marker`로 지정한 첫 줄 표식이 왼쪽에 표시되는지 확인한다.
 
 #### Markdown 확대 미리보기
 

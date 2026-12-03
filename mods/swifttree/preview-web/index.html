@@ -25,10 +25,11 @@
     <span id="line-message" role="status"></span>
   </form>
   <div id="views">
-    <main id="editor" aria-label="File content"></main>
-    <nav id="document-outline" aria-label="Document outline" hidden></nav>
+    <nav id="document-outline" class="preview-outline" aria-label="Document outline" hidden></nav>
+    <nav id="source-outline" class="preview-outline" aria-label="Function outline" hidden></nav>
     <div id="outline-splitter" role="separator" tabindex="0" aria-orientation="vertical"
          aria-label="Document outline width" aria-controls="document-outline"></div>
+    <main id="editor" aria-label="File content"></main>
     <main id="document-view" tabindex="0" aria-label="Rendered document" hidden inert></main>
   </div>
 </body>
