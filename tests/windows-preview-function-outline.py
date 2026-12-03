@@ -16,6 +16,14 @@ def normalized(text):
     return re.sub(r"[^a-z0-9]+", "", text.casefold())
 
 
+def label_matches(text, label):
+    if ("~" in label) != bool(re.search(r"[~—–]", text)):
+        return False
+    expected = normalized(label)
+    actual = normalized(text)
+    return actual == expected or (label.endswith("()") and actual in (expected + "0", expected + "o"))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", required=True, type=Path)
@@ -25,8 +33,11 @@ def main():
     parser.add_argument("--file", required=True)
     parser.add_argument("--labels", nargs="*", default=[])
     parser.add_argument("--entry", action="append", nargs=3, metavar=("Y", "LINE", "SOURCE"), default=[])
+    parser.add_argument("--row-labels", action="store_true", help="check each label in its click row")
     parser.add_argument("--plain-marker")
     args = parser.parse_args()
+    if args.row_labels and len(args.labels) != len(args.entry):
+        parser.error("--row-labels requires one entry per label")
     args.evidence.mkdir(parents=True, exist_ok=True)
     tools = Path(__file__).parent
     window_type = runpy.run_path(str(tools / "windows-preview-resize.py"))["HerdrWindow"]
@@ -51,28 +62,40 @@ def main():
     user32.GetWindowTextW(hwnd, title, len(title))
     assert title.value.endswith(args.file), title.value
 
-    def await_view(name, crop, validate):
+    def await_view(name, crop, validate, scales=(2,)):
         path = args.evidence / f"{name}.png"
         deadline = time.monotonic() + 8
         while True:
             capture(hwnd, path)
-            words = asyncio.run(recognize_panel(path, crop, 2))
-            if validate(normalized(words)):
-                return
+            for scale in scales:
+                words = asyncio.run(recognize_panel(path, crop, scale))
+                if validate(words):
+                    return
             assert time.monotonic() < deadline, f"{name} did not match: {words!r}"
             time.sleep(0.15)
 
     try:
         if args.plain_marker:
-            await_view("full-width", [0, 73, 190, 38], lambda words: normalized(args.plain_marker) in words)
+            await_view("full-width", [0, 73, 190, 38],
+                       lambda words: normalized(args.plain_marker) in normalized(words))
         else:
-            expected = normalized("".join(args.labels))
-            await_view("outline", [0, 74, 237, 256], lambda words: words == expected)
+            if args.row_labels:
+                for label, (y, line, _) in zip(args.labels, args.entry, strict=True):
+                    await_view(f"label-{line}", [0, int(y) + 17, 250, 33],
+                               lambda words: label_matches(words, label), scales=(2, 3))
+            else:
+                expected = normalized("".join(args.labels))
+                await_view("outline", [0, 74, 237, 256], lambda words: normalized(words) == expected)
             viewer = window_type(args.app, hwnd, args.evidence)
             for y, line, source in args.entry:
                 viewer.click(75, int(y))
-                target = normalized(line + source)
-                await_view(f"source-{line}", [230, 426, 640, 38], lambda words: target in words)
+                if source == "-":
+                    await_view(f"source-{line}", [265, 428, 43, 24],
+                               lambda words: words.strip() == line, scales=(2, 3))
+                else:
+                    target = normalized(line + source)
+                    await_view(f"source-{line}", [230, 426, 640, 38], lambda words: target in normalized(words),
+                               scales=(2, 3))
     finally:
         if user32.GetForegroundWindow() == hwnd:
             key(user32, 27)

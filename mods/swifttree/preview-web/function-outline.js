@@ -1,7 +1,14 @@
 const javascript = new Set(["JavaScript", "JSX"]);
+const cFamily = new Set(["C", "C++"]);
+const cDeclaration = new Set(["Declaration", "FieldDeclaration", "FunctionDefinition"]);
+const cDeclarator = new Set([
+  "AttributedDeclarator", "FunctionDeclarator", "InitDeclarator",
+  "ParenthesizedDeclarator", "PointerDeclarator", "ReferenceDeclarator",
+]);
+const cIdentifier = new Set(["Identifier", "FieldIdentifier", "ScopedIdentifier", "DestructorName", "OperatorName"]);
 
 export function supportsFunctionOutline(language) {
-  return javascript.has(language) || language === "Python";
+  return javascript.has(language) || language === "Python" || cFamily.has(language);
 }
 
 function previousCode(node) {
@@ -48,28 +55,79 @@ function javascriptName(node) {
   }
 }
 
-function className(node, language) {
-  if (language === "Python" && node.name === "ClassDefinition") return node.getChild("VariableName");
-  if (javascript.has(language) && (node.name === "ClassDeclaration" || node.name === "ClassExpression")) {
-    return node.getChild("VariableDefinition") ?? bindingOf(node);
+function cFunction(node) {
+  let name;
+  let parameters;
+  if (node.name === "FunctionDeclarator") {
+    parameters = node.getChild("ParameterList");
+    if (!parameters) return;
+    name = previousCode(parameters);
+    while (name?.name === "ParenthesizedDeclarator") {
+      name = name.getChild("ParenthesizedDeclarator")
+        ?? name.getChild("Identifier") ?? name.getChild("FieldIdentifier") ?? name.getChild("ScopedIdentifier");
+    }
+    if (!cIdentifier.has(name?.name)) return;
+  } else if (node.name === "OperatorCast") {
+    const declarator = node.getChild("AbstractFunctionDeclarator");
+    parameters = declarator?.getChild("ParameterList");
+    if (!parameters) return;
+    name = { from: node.from, to: declarator.from };
+  } else {
+    return;
   }
+
+  // Parameters, aliases and function-pointer variables do not introduce functions.
+  let declaration = node.parent;
+  while (cDeclarator.has(declaration?.name)) declaration = declaration.parent;
+  if (cDeclaration.has(declaration?.name)) {
+    return { name, parameters, friend: declaration.parent?.name === "FriendDeclaration" };
+  }
+}
+
+function enclosingScopeName(node, language, source) {
+  let name;
+  if (language === "Python" && node.name === "ClassDefinition") name = node.getChild("VariableName");
+  if (javascript.has(language) && (node.name === "ClassDeclaration" || node.name === "ClassExpression")) {
+    name = node.getChild("VariableDefinition") ?? bindingOf(node);
+  }
+  if (cFamily.has(language)) {
+    if (node.name === "NamespaceDefinition") {
+      return node.getChildren("Identifier").map(part => source.slice(part.from, part.to)).join("::");
+    }
+    if (["ClassSpecifier", "StructSpecifier", "UnionSpecifier"].includes(node.name)) {
+      name = node.getChild("TypeIdentifier") ?? node.getChild("ScopedTypeIdentifier");
+    }
+  }
+  if (name) return source.slice(name.from, name.to);
 }
 
 export function functionEntries(tree, source, language) {
   const entries = [];
   const scopes = [];
+  const isC = cFamily.has(language);
   tree.iterate({
     enter(ref) {
       const node = ref.node;
+      const signature = isC ? cFunction(node) : undefined;
       const name = language === "Python"
         ? node.name === "FunctionDefinition" && node.getChild("VariableName")
-        : javascriptName(node);
-      const scope = name || className(node, language);
-      if (scope) {
-        const text = source.slice(scope.from, scope.to);
+        : isC ? signature?.name : javascriptName(node);
+      const text = name ? source.slice(name.from, name.to).trim() : enclosingScopeName(node, language, source);
+      if (text) {
         if (name) {
-          const offset = name.from < node.from ? name.from : node.from;
-          entries.push({ label: [...scopes.map(item => item.text), text].join("."), offset });
+          const offset = isC ? name.from : Math.min(name.from, node.from);
+          const enclosing = signature?.friend
+            ? scopes.filter(item => item.name === "NamespaceDefinition")
+            : scopes;
+          const separator = isC ? "::" : ".";
+          const prefix = enclosing.map(item => item.text).join(separator);
+          const alreadyQualified = (signature?.friend && name.name === "ScopedIdentifier")
+            || (isC && text.startsWith(prefix + separator));
+          const qualified = prefix && !alreadyQualified ? prefix + separator + text : text;
+          const parameters = signature
+            ? source.slice(signature.parameters.from, signature.parameters.to).replace(/\s+/g, " ")
+            : "";
+          entries.push({ label: qualified + parameters, offset });
         }
         scopes.push({ from: node.from, to: node.to, name: node.name, text });
       }
