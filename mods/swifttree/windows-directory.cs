@@ -8,6 +8,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using Microsoft.Win32.SafeHandles;
 
@@ -119,6 +120,9 @@ internal static class SwiftTreeWindowsDirectory
                 case "git-search-scope":
                     if (args.Length != 3) return 2;
                     return WriteGitSearchScope(args[1], args[2]);
+                case "file-search-scope":
+                    if (args.Length < 4) return 2;
+                    return WriteFileSearchScope(args[1], args[2], args.Skip(3).ToArray());
                 case "start-watch":
                     if (args.Length != 3 && args.Length != 4) return 2;
                     return LaunchWorker("watch-worker", args[1], args[args.Length - 1],
@@ -149,7 +153,7 @@ internal static class SwiftTreeWindowsDirectory
         {
             Console.Error.WriteLine(error.Message);
             if (args[0] == "start-preview" || args[0] == "warm-preview" || args[0] == "stop-preview" ||
-                args[0] == "git-search-scope") return 1;
+                args[0] == "git-search-scope" || args[0] == "file-search-scope") return 1;
             WriteStatus("failed");
         }
         return 0;
@@ -167,6 +171,33 @@ internal static class SwiftTreeWindowsDirectory
         };
         start.EnvironmentVariables["LC_ALL"] = "C";
         return Process.Start(start);
+    }
+
+    private static int WriteFileSearchScope(string folder, string output, string[] arguments)
+    {
+        ReclaimGitSearchScratch(Path.GetDirectoryName(output));
+        using (var list = SwiftTreeWindowsContentSearch.StartRipgrep(folder, arguments))
+        {
+            if (list == null) return 44;
+            var loops = HasOnlyRipgrepLoops(list.StandardError);
+            int chunks = WriteGitChunks(list.StandardOutput.BaseStream, output);
+            list.WaitForExit();
+            Console.WriteLine(Serialize(new { chunks = chunks, status = list.ExitCode, onlyLoops = loops.Result }));
+            return 0;
+        }
+    }
+
+    private static async Task<bool> HasOnlyRipgrepLoops(TextReader errors)
+    {
+        bool sawLoop = false;
+        bool onlyLoops = true;
+        string line;
+        while ((line = await errors.ReadLineAsync()) != null)
+        {
+            if (line.StartsWith("rg: File system loop found: ", StringComparison.Ordinal)) sawLoop = true;
+            else if (line.Trim().Length != 0) onlyLoops = false;
+        }
+        return sawLoop && onlyLoops;
     }
 
     private static int WriteGitSearchScope(string folder, string output)
@@ -212,11 +243,11 @@ internal static class SwiftTreeWindowsDirectory
     private static void ReclaimGitSearchScratch(string home)
     {
         var cutoff = DateTime.UtcNow.AddMinutes(-10);
-        foreach (var directory in new DirectoryInfo(home).EnumerateDirectories(".swifttree-search-*"))
+        foreach (var directory in new DirectoryInfo(home).EnumerateDirectories(".herdr-swifttree-list-*"))
         {
             try
             {
-                if (!Regex.IsMatch(directory.Name, @"^\.swifttree-search-[0-9]{13}-[a-z0-9]+$") ||
+                if (!Regex.IsMatch(directory.Name, @"^\.herdr-swifttree-list-[0-9]{13}-[a-z0-9]{10}$") ||
                     directory.LastWriteTimeUtc >= cutoff ||
                     (directory.Attributes & FileAttributes.ReparsePoint) != 0) continue;
                 foreach (var file in directory.EnumerateFiles())

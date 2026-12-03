@@ -6,16 +6,14 @@ const root = "/work tree";
 const machine = "ssh-fixture";
 const page = (...records) => records.join("\0") + "\0";
 
-test("ordinary SSH filenames are published before the physical link scan finishes", async () => {
-  let finishSupplement;
-  const heldSupplement = new Promise(resolve => { finishSupplement = resolve; });
+test("ordinary SSH filenames are published before a later link page is available", async () => {
+  const laterPage = Promise.withResolvers();
   const published = [];
   const access = {
-    async prepareSearchListing(_on, _scope, args) {
-      if (args[2].includes("-xtype f")) await heldSupplement;
-      const names = args[2].includes("rg --files") ? page("Ordinary.txt") : page("FileLink.txt");
-      return { code: 0, stdout: '{"chunks":1}\n' + names };
+    async prepareSearchListing() {
+      return { code: 0, stdout: '{"chunks":2}\n' + page("Ordinary.txt") };
     },
+    readSearchPage() { return laterPage.promise; },
     async releaseSearchListing() {},
   };
   const search = collectLinuxFiles(access, root, machine, () => true, files =>
@@ -24,27 +22,26 @@ test("ordinary SSH filenames are published before the physical link scan finishe
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(published.slice(), [["Ordinary.txt"]]);
   } finally {
-    finishSupplement();
+    laterPage.resolve({ code: 0, stdout: page("Alias/FileLink.txt") });
     await search;
   }
   assert.deepEqual(published.at(-1), ["Ordinary.txt", "FileLink.txt"]);
 });
 
-test("pending scratch cleanup does not block supplemental search or its result", async () => {
+test("pending scratch cleanup does not block the completed search result", async () => {
   const cleanup = Promise.withResolvers();
   const requests = [];
   const access = {
     async prepareSearchListing(_machine, _scope, _args, _cleanup, stage) {
       requests.push(stage);
-      const name = stage === "filename_scan" ? "Ordinary.txt" : "FileLink.txt";
-      return { code: 0, stdout: '{"chunks":1}\n' + page(name) };
+      return { code: 0, stdout: '{"chunks":1}\n' + page("Ordinary.txt", "Alias/FileLink.txt") };
     },
     releaseSearchListing() { return cleanup.promise; },
   };
   const search = collectLinuxFiles(access, root, machine, () => true, () => {});
   try {
     await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(requests.slice(), ["filename_scan", "filename_supplement"]);
+    assert.deepEqual(requests.slice(), ["filename_scan"]);
     assert.deepEqual((await search).map(file => file.name), ["Ordinary.txt", "FileLink.txt"]);
   } finally {
     cleanup.resolve();
@@ -60,11 +57,8 @@ test("SSH filename search uses one ripgrep walk and returns the first page with 
       assert.equal(on, machine);
       assert.equal(args[4], root);
       commands.push(stage);
-      if (stage === "filename_supplement") {
-        assert.match(args[2], /git ls-files -z --cached --ignored --exclude-standard/);
-        return { code: 0, stdout: '{"chunks":0}\n' };
-      }
       assert.match(args[2], /rg --files --null --hidden/);
+      assert.match(args[2], /--follow/);
       assert.doesNotMatch(args[2], /-xtype f/);
       return { code: 0, stdout: '{"chunks":2}\n' + page(".Hidden.txt", "sub/한글\nProof.txt") };
     },
@@ -85,7 +79,7 @@ test("SSH filename search uses one ripgrep walk and returns the first page with 
     [`${root}/.Hidden.txt`, `${root}/sub/한글\nProof.txt`, `${root}/Last.txt`],
   ]);
   assert.deepEqual(result.map(file => file.path), published.at(-1));
-  assert.deepEqual(commands, ["filename_scan", "read", "release", "filename_supplement", "release"]);
+  assert.deepEqual(commands, ["filename_scan", "read", "release"]);
 });
 
 function directoryAccess(responses) {

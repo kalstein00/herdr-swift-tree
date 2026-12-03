@@ -1,5 +1,6 @@
 import { mkdir, rmdir, unlink, writeFile } from "fs/promises";
 import { windowsHelperPath } from "./windows-directory.js";
+import { hasOnlyRipgrepLoops, insideGitMetadata, ripgrepScope, searchScratchName } from "./search-scope.js";
 
 const MAX_RESULT_RECORDS = 3000;
 const SEARCH_RECORD_BATCH = 64;
@@ -50,15 +51,14 @@ function characterOffset(text, byteOffset) {
 }
 
 function searchArguments(root, query, includeHidden) {
-  const linuxPath = root.machine || root.folder.startsWith("/");
-  const glob = linuxPath ? "--glob" : "--iglob";
-  const args = [
-    "--no-config", "--no-mmap", "--json", "--fixed-strings", "--ignore-case",
-    glob, "!.git", glob, "!**/.git/**",
-  ];
-  if (includeHidden) args.push("--hidden");
+  const windows = !root.machine && !root.folder.startsWith("/");
+  const args = [...ripgrepScope(windows, includeHidden), "--no-mmap", "--json", "--fixed-strings", "--ignore-case"];
   args.push("--regexp", query, "--", root.folder);
   return args;
+}
+
+function completedSearchStatus(result) {
+  return result.code === 2 && hasOnlyRipgrepLoops(result.stderr) ? { ...result, code: 0 } : result;
 }
 
 function createContentResults(root) {
@@ -133,7 +133,8 @@ function createContentResults(root) {
 }
 
 export async function searchContents(exec, root, query, includeHidden) {
-  const result = await runSearch(exec, root.machine, searchArguments(root, query, includeHidden));
+  if (insideGitMetadata(root.folder, !root.machine && !root.folder.startsWith("/"))) return { files: [], partial: false };
+  const result = completedSearchStatus(await runSearch(exec, root.machine, searchArguments(root, query, includeHidden)));
   const results = createContentResults(root);
   if (result.code === 0) {
     const records = result.stdout.split("\n");
@@ -220,13 +221,13 @@ exit 1
 
 const PREPARE_REMOTE_RESULTS = String.raw`
 find /tmp -regextype posix-extended -maxdepth 1 -type d -uid "$(id -u)" -mmin +10 \
-  -regex '/tmp/swifttree-content-[A-Za-z0-9]{10}' -exec sh -c '
+  -regex '/tmp/\.herdr-swifttree-content-[A-Za-z0-9]{10}' -exec sh -c '
     for directory do
       rm -f -- "$directory/results" "$directory/pipe" "$directory/cancel" "$directory/stderr" "$directory/stderr.pipe" "$directory/exit.partial" "$directory/exit"
       rmdir -- "$directory"
     done
   ' sh {} + 2>/dev/null
-exec mktemp -d /tmp/swifttree-content-XXXXXXXXXX
+exec mktemp -d /tmp/.herdr-swifttree-content-XXXXXXXXXX
 `;
 
 const READ_REMOTE_PAGE = String.raw`
@@ -256,18 +257,6 @@ function validatedPage(page, offset) {
   return encoded;
 }
 
-function scratchExclusion(folder, parent, pattern, windows = false) {
-  const normalize = path => (windows ? path.replace(/\\/g, "/") : path).replace(/\/+$/, "");
-  const root = normalize(folder);
-  const location = normalize(parent);
-  const prefix = root + "/";
-  const comparable = path => windows ? path.toLowerCase() : path;
-  if (comparable(location) === comparable(root)) return [windows ? "--iglob" : "--glob", "!/" + pattern + "/"];
-  if (!comparable(location).startsWith(comparable(prefix))) return [];
-  const relative = location.slice(prefix.length).replace(/[\\*?{}\[\]]/g, "\\$&");
-  return [windows ? "--iglob" : "--glob", "!/" + relative + "/" + pattern + "/"];
-}
-
 async function startLocalPosixSearch(access, directory, folder, args, wait) {
   // Keep the Herdr command channel available for result pages and previews.
   const launch = await access.exec("sh", ["-c", LAUNCH_LOCAL_RESULTS, "swifttree-launch", directory,
@@ -289,14 +278,13 @@ async function preparePosixTransport(access, search, root, wait) {
   const options = { on: root.machine };
   const prepared = await access.exec("sh", ["-c", PREPARE_REMOTE_RESULTS, "swifttree-prepare"], options);
   const directory = prepared.stdout.trim();
-  if (prepared.code !== 0 || !/^\/tmp\/swifttree-content-[A-Za-z0-9]{10}$/.test(directory)) {
+  if (prepared.code !== 0 || !/^\/tmp\/\.herdr-swifttree-content-[A-Za-z0-9]{10}$/.test(directory)) {
     throw new Error(prepared.stderr.trim() || "Could not create the search results file.");
   }
   const cleanupOptions = { ...options, timeout: 3000 };
   const files = root.machine ? ["results"] : ["results", "pipe", "cancel", "stderr", "stderr.pipe", "exit.partial", "exit"];
   let launchingLocal = false;
   return {
-    exclusion: scratchExclusion(root.folder, "/tmp", "swifttree-content-??????????"),
     start: root.machine
       ? args => search.exec("sh", ["-c", WRITE_REMOTE_RESULTS, "swifttree-search", directory, root.folder, ...args], options)
       : args => {
@@ -318,11 +306,10 @@ async function preparePosixTransport(access, search, root, wait) {
 }
 
 async function prepareWindowsTransport(search, home, root) {
-  const directory = home + "/.swifttree-content-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+  const directory = home + "/" + searchScratchName("content");
   await mkdir(directory);
   const helper = windowsHelperPath(home);
   return {
-    exclusion: scratchExclusion(root.folder, home, ".swifttree-content-[0-9]*-*", true),
     start: args => search.exec(helper, ["content-search", directory, root.folder, ...args]),
     read: (offset, status) => search.exec(helper, ["content-search-page", directory, offset, status]),
     status: result => result,
@@ -336,12 +323,14 @@ async function prepareWindowsTransport(search, home, root) {
 }
 
 export async function searchRemoteContents(access, search, root, query, includeHidden, current, wait, publish, yieldWork = wait) {
+  if (insideGitMetadata(root.folder, false)) return { files: [], partial: false };
   const transport = await preparePosixTransport(access, search, root);
   const verify = args => runSearch(search.exec, root.machine, args);
   return searchPages(transport, search, root, query, includeHidden, current, wait, publish, verify, yieldWork);
 }
 
 export async function searchLocalContents(access, search, home, root, query, includeHidden, current, wait, publish, yieldWork = wait) {
+  if (insideGitMetadata(root.folder, !root.folder.startsWith("/"))) return { files: [], partial: false };
   const prepare = () => root.folder.startsWith("/")
     ? preparePosixTransport(access, search, root, wait)
     : prepareWindowsTransport(search, home, root);
@@ -389,8 +378,6 @@ async function searchPages(transport, search, root, query, includeHidden, curren
     let failure;
     producer = transport.start([
       "--line-buffered",
-      // A root can contain the scratch directory of this or another search.
-      ...transport.exclusion,
       ...searchArguments(root, query, includeHidden),
     ])
       .then(result => { outcome = result; }, error => { failure = error; })
@@ -402,7 +389,7 @@ async function searchPages(transport, search, root, query, includeHidden, curren
       const alreadySettled = settled;
       if (alreadySettled) {
         if (failure) throw failure;
-        const status = transport.status(outcome);
+        const status = completedSearchStatus(transport.status(outcome));
         if (status.code !== 0) return results.finish(verify, status);
       }
       const page = await transport.read(String(offset), alreadySettled ? "settled" : "running");
@@ -440,7 +427,7 @@ async function searchPages(transport, search, root, query, includeHidden, curren
     }
     if (!current()) return null;
     if (failure) throw failure;
-    const result = await results.finish(verify, transport.status(outcome));
+    const result = await results.finish(verify, completedSearchStatus(transport.status(outcome)));
     return current() ? result : null;
   } finally {
     if (producer && !settled) {

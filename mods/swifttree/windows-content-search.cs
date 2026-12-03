@@ -16,20 +16,13 @@ internal static class SwiftTreeWindowsContentSearch
     {
         try
         {
-            var start = new ProcessStartInfo("rg", String.Join(" ", arguments.Select(Quote)))
-            {
-                UseShellExecute = false,
-                WorkingDirectory = root,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            };
             string cancelled = Path.Combine(directory, "cancel");
             using (var output = new FileStream(Path.Combine(directory, "results"), FileMode.CreateNew,
                                                FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
             using (var errors = new MemoryStream())
-            using (var search = StartRipgrep(start))
+            using (var search = StartRipgrep(root, arguments))
             {
+                if (search == null) throw new IOException("program not found");
                 var copying = CopyBounded(search.StandardOutput.BaseStream, output, OutputLimit);
                 var diagnostics = CopyBounded(search.StandardError.BaseStream, errors, PageSize);
                 var elapsed = Stopwatch.StartNew();
@@ -56,13 +49,20 @@ internal static class SwiftTreeWindowsContentSearch
         }
     }
 
-    private static Process StartRipgrep(ProcessStartInfo start)
+    internal static Process StartRipgrep(string root, string[] arguments)
     {
+        var start = new ProcessStartInfo("rg", String.Join(" ", arguments.Select(Quote)))
+        {
+            UseShellExecute = false,
+            WorkingDirectory = root,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
         try { return Process.Start(start); }
         catch (Win32Exception error)
         {
-            if (error.NativeErrorCode == 2 || error.NativeErrorCode == 3)
-                throw new IOException("program not found", error);
+            if (error.NativeErrorCode == 2 || error.NativeErrorCode == 3) return null;
             throw;
         }
     }

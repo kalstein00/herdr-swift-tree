@@ -23,6 +23,7 @@ async function searchFailure(root, error, readMachines) {
 
 export class ContentSearchView {
   constructor(cx, spaceId, getRoot, open, changeRoot, access) {
+    this.includeHidden = true;
     this.listId = "swifttree-content-results-" + spaceId;
     this.getRoot = getRoot;
     this.open = open;

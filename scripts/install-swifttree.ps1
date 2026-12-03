@@ -87,7 +87,7 @@ try {
             'windows-watch.js', 'windows-watch-connection.js', 'linux-watch.js', 'tree-folders.js', 'tree-rows.js',
             'directory-access.js', 'linux-directory-access.js', 'linux-preview.js', 'linux-remote-preview.js',
             'windows-preview.js', 'file-search.js', 'filename-matcher.js', 'file-search-view.js', 'recent-files.js',
-            'content-search.js', 'content-search-view.js', 'ssh-diagnostics.js', 'ssh-diagnostics-view.js', 'debug.svg')) {
+            'content-search.js', 'content-search-view.js', 'search-scope.js', 'ssh-diagnostics.js', 'ssh-diagnostics-view.js', 'debug.svg')) {
         Copy-Item -LiteralPath (Join-Path $source $name) -Destination $stagedMod
     }
     & (Join-Path $PSScriptRoot 'build-swifttree-windows.ps1') -OutputPath (Join-Path $stagedMod 'swifttree-windows.exe')

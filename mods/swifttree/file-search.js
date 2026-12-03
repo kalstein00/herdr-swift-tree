@@ -1,5 +1,6 @@
 import { mkdir, readFile, readdir, rmdir, unlink } from "fs/promises";
 import { folderPrefix } from "./tree-folders.js";
+import { insideGitMetadata, ripgrepScope, searchScratchName } from "./search-scope.js";
 
 function gitPathKey(path, ignoreCase) {
   return ignoreCase ? path.replace(/[A-Z]/g, letter => letter.toLowerCase()) : path;
@@ -41,8 +42,7 @@ async function removeGitSearchScratch(directory) {
 }
 
 export async function windowsGitSearchScope(exec, helper, home, root, current) {
-  const now = Date.now();
-  const scratch = `${home}/.swifttree-search-${now}-${Math.random().toString(36).slice(2)}`;
+  const scratch = `${home}/${searchScratchName("list")}`;
   await mkdir(scratch);
   try {
     const result = await exec(helper, ["git-search-scope", root, scratch]);
@@ -55,9 +55,43 @@ export async function windowsGitSearchScope(exec, helper, home, root, current) {
   }
 }
 
+export async function collectWindowsRipgrepFiles(exec, helper, home, root, current, publish) {
+  if (insideGitMetadata(root, true)) return [];
+  const scratch = `${home}/${searchScratchName("list")}`;
+  await mkdir(scratch);
+  try {
+    const args = ["file-search-scope", root, scratch, "--files", "--null", ...ripgrepScope(true)];
+    const result = await exec(helper, args);
+    if (!current()) return [];
+    if (result.code === 44) return null;
+    if (result.code !== 0) throw new Error("Windows file enumeration did not complete.");
+    const { chunks, status, onlyLoops } = JSON.parse(result.stdout);
+    if (!Number.isSafeInteger(chunks) || chunks < 0 || (status !== 0 && status !== 1
+      && !(status === 2 && (chunks > 0 || onlyLoops === true)))) {
+      throw new Error("Windows file enumeration did not complete.");
+    }
+    const prefix = folderPrefix(root, "\\");
+    const files = [];
+    for (let index = 0; index < chunks && current(); index++) {
+      const records = searchRecords(await readFile(`${scratch}/${index}`, "utf8"));
+      if (!current()) return [];
+      for (const record of records) {
+        const relative = record.replace(/\\/g, "/");
+        if (insideGitMetadata(relative, true)) continue;
+        const file = linuxSearchPath(prefix, relative);
+        if (file) files.push({ ...file, path: prefix + relative.replace(/\//g, "\\") });
+      }
+      publish(files);
+    }
+    return files;
+  } finally {
+    await removeGitSearchScratch(scratch);
+  }
+}
+
 const prepareLinuxSearchScratch = String.raw`
 find /tmp -regextype posix-extended -maxdepth 1 -type d -uid "$(id -u)" -mmin +10 \
-    -regex '/tmp/\.swifttree-search-[0-9]{13}-[a-z0-9]+' -exec sh -c '
+    -regex '/tmp/\.herdr-swifttree-list-[0-9]{13}-[a-z0-9]{10}' -exec sh -c '
         for old do
             find "$old" -maxdepth 1 -type f \( -name "paths" -o -name "chunk-*" -o -name "supplement-*" \) -delete
             rmdir -- "$old"
@@ -79,64 +113,26 @@ const inlineFirstSearchPage = String.raw`
 if [ "$count" -gt 0 ]; then cat -- "$2/chunk-00000000"; fi
 `;
 
-const includeFilesSkippedByRipgrep = String.raw`
-# Find file links without descending through directory links.
-find -P . -mindepth 1 -name .git -prune -o -type l -xtype f -printf '%P\0' \
-    > "$2/supplement-links" 2>/dev/null
-if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; then
-    # Git ignore rules do not remove tracked files. Reject missing paths
-    # and paths under a directory that was replaced by a symlink.
-    git ls-files -z --cached --ignored --exclude-standard > "$2/supplement-tracked" || exit 1
-    xargs -0 -r sh -c '
-        for path do
-            [ -f "./$path" ] || continue
-            parent=$path
-            while [ "${"${parent%/*}"}" != "$parent" ]; do
-                parent=${"${parent%/*}"}
-                [ ! -L "./$parent" ] || continue 2
-            done
-            printf "%s\0" "$path"
-        done
-    ' sh < "$2/supplement-tracked" >> "$2/paths" || exit 1
-    if [ -s "$2/supplement-links" ]; then
-        git check-ignore --stdin -z < "$2/supplement-links" > "$2/supplement-ignored"
-        case "$?" in 0|1) ;; *) exit 45;; esac
-        LC_ALL=C sort -zu -o "$2/supplement-links" "$2/supplement-links" || exit 1
-        LC_ALL=C sort -zu -o "$2/supplement-ignored" "$2/supplement-ignored" || exit 1
-        LC_ALL=C comm -z -23 "$2/supplement-links" "$2/supplement-ignored" >> "$2/paths" || exit 1
-    fi
-else
-    cat -- "$2/supplement-links" >> "$2/paths" || exit 1
-fi
-`;
-
 const prepareRipgrepFileList = String.raw`
 rg --no-require-git --version >/dev/null 2>&1 || exit 44
 cd -P "$1" || exit 1
 [ -r . ] && [ -x . ] || exit 1
 ${prepareLinuxSearchScratch}
-rg --files --null --hidden --no-config --case-sensitive --no-require-git \
-    --glob '!.git' --glob '!**/.git/**' > "$2/paths"
+rg --files --null --hidden --case-sensitive ${ripgrepScope(false, false).map(arg => "'" + arg + "'").join(" ")} \
+    > "$2/paths" 2> "$2/supplement-errors"
 status=$?
 case "$status" in
     0|1|2) ;;
     *) exit 1 ;;
 esac
 empty_after_error=false
-if [ "$status" -eq 2 ] && [ ! -s "$2/paths" ]; then empty_after_error=true; fi
+if [ "$status" -eq 2 ] && [ ! -s "$2/paths" ]; then
+    if [ ! -s "$2/supplement-errors" ] || grep -qv '^rg: File system loop found: ' "$2/supplement-errors"; then
+        empty_after_error=true
+    fi
+fi
 ${splitLinuxSearchPaths}
 printf '{"chunks":%s,"emptyAfterError":%s}\n' "$count" "$empty_after_error"
-${inlineFirstSearchPage}
-`;
-
-const prepareRipgrepSupplement = String.raw`
-cd -P "$1" || exit 1
-[ -r . ] && [ -x . ] || exit 1
-${prepareLinuxSearchScratch}
-: > "$2/paths" || exit 1
-${includeFilesSkippedByRipgrep}
-${splitLinuxSearchPaths}
-printf '{"chunks":%s}\n' "$count"
 ${inlineFirstSearchPage}
 `;
 
@@ -178,7 +174,7 @@ rmdir -- "$1"
 `;
 
 async function withLinuxSearchPages(access, root, machine, prepare, stage, consume) {
-  const scratch = `/tmp/.swifttree-search-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const scratch = `/tmp/${searchScratchName("list")}`;
   try {
     const result = await access.prepareSearchListing(machine, scratch,
       ["sh", "-c", prepare, "swifttree", root, scratch],
@@ -258,7 +254,7 @@ export async function collectLocalLinuxFiles(exec, root, current, publish) {
 }
 
 export async function collectLinuxFiles(access, root, machine, current, publish) {
-  if (root.split("/").includes(".git")) {
+  if (insideGitMetadata(root, false)) {
     return [];
   }
   const prefix = folderPrefix(root, "/");
@@ -280,16 +276,8 @@ export async function collectLinuxFiles(access, root, machine, current, publish)
   if (!current()) return;
   if (listed === null) return collectLinuxFilesWithoutRipgrep(access, root, machine, current, publish);
 
-  // Physical file-link discovery can be slow even where ripgrep prunes the tree.
-  // Let the picker display the ripgrep results before probing for links.
-  const augmented = await withLinuxSearchPages(access, root, machine, prepareRipgrepSupplement, "filename_supplement",
-    ({ chunks }, read) => publishLinuxPages(chunks, read, current, files => {
-      if (files.length > listed.length) publish(files);
-    }, addPaths, [...listed]));
-  if (!current()) return;
-  if (augmented === null) return collectLinuxFilesWithoutRipgrep(access, root, machine, current, publish);
-  if (emptyAfterError && !augmented.length) throw new Error("Remote file enumeration did not complete.");
-  return augmented;
+  if (emptyAfterError) throw new Error("Remote file enumeration did not complete.");
+  return listed;
 }
 
 async function collectLinuxFilesWithoutRipgrep(access, root, machine, current, publish) {

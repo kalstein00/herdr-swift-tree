@@ -83,13 +83,13 @@ Press `Ctrl+P` in a local Windows or SSH Linux space using the SwiftTree layout.
 
 Filename matches are ranked as exact, prefix, contiguous, and then ordered but non-contiguous matches. The starts of words separated by hyphens, periods, or changes in capitalization receive a higher score. For example, `trows` finds `tree-rows.js`. Double quotes require a contiguous match, as in `"rs"`. Matching is case-insensitive.
 
-Relative paths distinguish files with the same name. Type `server/con` to narrow by relative path. SwiftTree shows up to 512 top matches. Use the arrow keys and `Enter`, or click a result, to open its preview. `Esc` closes the picker and restores focus. The search skips `.git` contents, directory junctions, and directory symlinks. Local Windows searches also apply the repository's `.gitignore` rules when Git is available.
+Relative paths distinguish files with the same name. Type `server/con` to narrow by relative path. SwiftTree shows up to 512 top matches. Use the arrow keys and `Enter`, or click a result, to open its preview. `Esc` closes the picker and restores focus.
 
 With no query, Ctrl+P shows files you recently opened on the same machine and browsing root, newest first. Opening a preview from the tree, filename search, or content search updates the order. Moving the selection leaves it as it was. While the file list is loading, you can type part of a name to reopen a recent file. Once the list is ready, query matches appear in relevance order. The same Herdr profile restores history for each root when it restarts.
 
-On SSH, ripgrep 13 or newer runs `rg --files` on the server with `.gitignore`, `.ignore`, and `.rgignore` rules. Git-tracked files still appear if later added to `.gitignore`. Symlinks to regular files are checked against Git's ignore rules. If ripgrep is unavailable or too old, SwiftTree uses GNU `find` and applies `.gitignore` when Git is available. The persistent connection sends the listing and requires GNU `split` on the remote machine.
+With ripgrep 13 or newer on the machine being searched, filename and content search both include hidden files by default and apply `.gitignore`, `.ignore`, and `.rgignore`. Both skip `.git` entries. Directory symlinks and Windows junctions are searched using the path under the browsing root. Each branch stops at a link back to one of its ancestors. Two links to the same folder are available through their own paths.
 
-The picker shows files from `rg --files` first, then adds confirmed file symlinks and tracked ignored files. Reopening the same SSH root uses the last completed listing in memory while the new listing loads. Newly found files are added as they arrive. Deletions and renames are reflected when the refreshed list completes. The cache lasts while Herdr is running.
+When ripgrep is unavailable, filename search uses the platform's directory listing and applies Git ignore rules when Git is available. This fallback skips directory links. On SSH the server uses GNU `split` to send paged lists over the existing connection. Reopening the same SSH root uses the last completed list in memory while the refreshed pages arrive. Deletions and renames are reflected when the refresh completes. The cache lasts while Herdr is running.
 
 ## Search file contents
 
@@ -97,7 +97,7 @@ Press `Ctrl+Shift+F` in the SwiftTree layout to open **Search** in the Files pan
 
 Changing the query cancels the previous content search. Folder watches continue while the search runs.
 
-Use the arrow keys and `Enter`, or click a result, to preview the read-only source and matching excerpt. Select **Tree** to return to browsing. **Include Hidden Files** includes hidden entries and still applies ignore rules. The default key for terminal and scrollback search is `Ctrl+Shift+G`. The installer reports conflicts with custom shortcuts.
+Use the arrow keys and `Enter`, or click a result, to preview the read-only source and matching excerpt. Select **Tree** to return to browsing. Clear **Include Hidden Files** to skip hidden entries. Ignore rules apply in either setting. The default key for terminal and scrollback search is `Ctrl+Shift+G`. The installer reports conflicts with custom shortcuts.
 
 During a local or SSH content search, you can open a matching line as soon as its file has been verified as text. The panel keeps that line selected as more results arrive.
 

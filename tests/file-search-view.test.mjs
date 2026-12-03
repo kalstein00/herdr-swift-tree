@@ -9,7 +9,7 @@ const source = await readFile(new URL("../mods/swifttree/file-search-view.js", i
 
 function loadView(bindings) {
   bindings = { readRecentFiles, matchingFiles, resultLimit, ...bindings };
-  const body = source.replace(/^import .*;\r?$/gm, "").replace(/^export /gm, "");
+  const body = source.replace(/^import [^;]+;\r?$/gm, "").replace(/^export /gm, "");
   return new Function(...Object.keys(bindings), body + "\nreturn FileSearchView;")(...Object.values(bindings));
 }
 
@@ -141,14 +141,12 @@ test("the completed SSH refresh prevents an older pass from publishing a renamed
 test("canceling an SSH refresh keeps the last completed cached links", async () => {
   const root = { key: "ssh-cache", folder: "/fixture", machine: "fixture" };
   const input = { value: () => "link", on() {}, focus() {} };
-  const response = name => ({ code: 0, stdout: '{"chunks":1}\n' + name + "\0" });
+  const response = () => ({ code: 0, stdout: '{"chunks":1}\nOrdinary.txt\0Alias/FileLink.txt\0' });
   let job;
-  let supplement = () => response("FileLink.txt");
+  let listing = response;
   const cx = { focus_handle() {}, notify() {}, spawn(callback) { job = callback(cx); } };
   const access = {
-    prepareSearchListing(_machine, _scope, _argv, _cleanup, stage) {
-      return stage === "filename_scan" ? response("Ordinary.txt") : supplement();
-    },
+    prepareSearchListing() { return listing(); },
     async releaseSearchListing() {},
     async waitForSearchCleanup() {},
     beginFilenameSearch() { return () => {}; },
@@ -168,12 +166,12 @@ test("canceling an SSH refresh keeps the last completed cached links", async () 
   first.close();
   const held = Promise.withResolvers();
   const entered = Promise.withResolvers();
-  supplement = () => { entered.resolve(); return held.promise; };
+  listing = () => { entered.resolve(); return held.promise; };
   const second = open();
   await entered.promise;
   const cachedDuringRefresh = second.rows.map(({ file }) => file.name);
   second.close();
-  held.resolve(response("FileLink.txt"));
+  held.resolve(response());
   await job;
   const third = open();
   const cachedAfterCancel = third.rows.map(({ file }) => file.name);

@@ -2,7 +2,8 @@ import { div } from "gpui-kit";
 import { h_flex, Input, InputState, v_flex } from "gpui-base";
 import { appHome, closeOverlay, exec, layout, run, setShared, shared, theme } from "herdr";
 import { createDirectoryAccess } from "./directory-access.js";
-import { collectLinuxFiles, collectLocalLinuxFiles, collectWindowsFiles, matchFilenameBatches, matchingFiles, windowsGitSearchScope } from "./file-search.js";
+import { collectLinuxFiles, collectLocalLinuxFiles, collectWindowsFiles, collectWindowsRipgrepFiles,
+  matchFilenameBatches, matchingFiles, windowsGitSearchScope } from "./file-search.js";
 import { resultLimit } from "./filename-matcher.js";
 import { readRecentFiles } from "./recent-files.js";
 import { readWindowsDirectory, windowsHelperPath } from "./windows-directory.js";
@@ -194,10 +195,15 @@ export class FileSearchView {
           showFiles(files);
           outcome = "ok";
         } else {
-          const readDirectory = (path, descendant) => readWindowsDirectory(exec, appHome(), path,
-            descendant ? "search-child" : "search", access, descendant ? root.folder : "");
-          const readGitScope = folder => windowsGitSearchScope(exec, windowsHelperPath(appHome()), appHome(), folder, current);
-          await collectWindowsFiles(root.folder, readDirectory, current, showFiles, readGitScope);
+          const home = appHome();
+          const helper = windowsHelperPath(home);
+          const files = await collectWindowsRipgrepFiles(exec, helper, home, root.folder, current, showFiles);
+          if (files === null && current()) {
+            const readDirectory = (path, descendant) => readWindowsDirectory(exec, home, path,
+              descendant ? "search-child" : "search", access, descendant ? root.folder : "");
+            const readGitScope = folder => windowsGitSearchScope(exec, helper, home, folder, current);
+            await collectWindowsFiles(root.folder, readDirectory, current, showFiles, readGitScope);
+          }
         }
       } catch {
         if (current()) {

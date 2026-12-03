@@ -302,7 +302,7 @@ uv run --isolated --python 3.13 --with opencv-python --with numpy --with windows
 
 ## Windows 파일 이름 검색 검증
 
-1600×1025 격리 창에서 로컬 NTFS 탐색 루트의 Alpha와 Bravo 폴더에 각각 tree-rows.js를 둔다. 본문은 각각 ALPHA PREVIEW PROOF와 BRAVO PREVIEW PROOF다. 같은 루트의 build에는 ScopeBuild.txt를, .git에는 ScopeGit.txt를 둔다. 루트 밖 ScopeLink.txt가 든 폴더를 junction으로 연결한다. 두 번째 루트에는 ScopeAlternate.txt를 둔다.
+1600×1025 격리 창에서 로컬 NTFS 탐색 루트의 Alpha와 Bravo 폴더에 각각 tree-rows.js를 둔다. 본문은 각각 ALPHA PREVIEW PROOF와 BRAVO PREVIEW PROOF다. 같은 루트의 build에는 ScopeBuild.txt를, .git에는 ScopeGit.txt를 둔다. 루트 밖 ScopeLink.txt(본문 EXTERNAL SCOPE LINK PROOF)가 든 폴더를 junction으로 연결한다. 두 번째 루트에는 ScopeAlternate.txt를 둔다.
 
 SwiftTree를 설치한 뒤 원래 루트의 터미널을 포커스하고, PowerShell 7에서 검증 창 PID와 캡처 폴더를 windows-file-search.ps1에 넘긴다. AlternateRoot는 두 번째 루트의 절대 경로다. 테스트는 Win32 키·마우스 입력으로 Ctrl+P, 파일명 입력, 선택과 취소를 수행하고 Herdr 캡처와 터미널 출력으로 결과를 확인한다.
 
@@ -334,7 +334,7 @@ Git 검증은 -GitScope를 사용한다. 합성 Git 저장소의 sub/nested에 P
 
 실제 SSH Linux 머신에 `rg`를 설치하고 아래 자료를 세 개의 테스트 폴더에 준비한다. SSH space를 만들고 해당 터미널을 포커스한 채 `-ContentSsh`를 실행한다. `-OtherContentSpaceTerminal`에는 로컬의 `-ContentDeep` 자료를 연 터미널을, `-AlternateRoot`에는 원격의 합성 `alt` 폴더를 지정한다.
 
-- 원격 `main` 폴더는 `/tmp/swifttree-content-35-XXXXXX/main` 아래에 둔다. `Same.txt`에는 `remote same file`과 `scopeproof`가 있는 줄을 둔다. 로컬과 이름이 같은 `ADeep.txt`에는 64 KiB 이후에 `remote deep before`, `deepmatch REMOTETXT`, `remote deep after`를, `BDeep.md`에는 `# Remote Markdown`, `**deepmatch** REMOTEMD` 및 `remote after`를 둔다.
+- 원격 `main` 폴더는 `/tmp/.herdr-swifttree-content-35-XXXXXX/main` 아래에 둔다. `Same.txt`에는 `remote same file`과 `scopeproof`가 있는 줄을 둔다. 로컬과 이름이 같은 `ADeep.txt`에는 64 KiB 이후에 `remote deep before`, `deepmatch REMOTETXT`, `remote deep after`를, `BDeep.md`에는 `# Remote Markdown`, `**deepmatch** REMOTEMD` 및 `remote after`를 둔다.
 - `Visible.txt`, `.Hidden.txt`, `.HiddenIgnored.txt`, `GitIgnored.txt`, `Ignored.txt`, `RgIgnored.txt`, `.git/Secret.txt`에는 `filterproof`를 둔다. Git 초기화 후 이름에 맞춘 무시 규칙, NUL이 있는 바이너리, 루트 밖 `Outside.txt`를 가리키는 디렉터리 심볼릭 링크도 준비한다. 다른 검색 루트 `alt`의 `Alternate.txt`에는 `scopeproof`와 `alternate`를 넣는다.
 - 지연 검증은 아래 파일 이름 검색 절차와 같은 호스트 키를 검증한 루프백 릴레이를 사용한다. 원격 `main/OldDelay.txt`와 로컬 `NewLocal.txt`에 각기 `delayproof`를 두고 릴레이 머신의 space에서 `-ContentSshDelay`를 실행한다. `-DelayControlDirectory`와 `-OtherContentSpaceTerminal`을 넘긴다. 원격 대기, 새 로컬 결과, 보류된 응답 전달 뒤 로컬 결과 유지, 원격 space 복귀를 확인한다.
 - 같은 원격 space 안에서 최신 검색이 유지되는지는 `-ContentSshSuperseded`로 확인한다. 격리 SSH 테스트 계정의 `rg` 앞에 테스트용 실행기를 두어, `main`의 `delayproof` 실행에만 `waiting`을 쓰고 `release`가 생길 때까지 보류한다. 보류가 풀리면 실제 `rg`를 같은 인자로 실행하고 종료 직전에 `finished`를 쓴다. 표식 세 개가 있는 원격 테스트 루트를 `-AlternateRoot`로 넘긴다. 스크립트는 앞선 표식을 지우고 새 `scopeproof` 결과가 열린 뒤 기존 요청을 풀어 준다. 실행 후 테스트용 실행기를 제거한다.
@@ -357,7 +357,7 @@ SSH Git 루트에 `ATarget/BatchNeedleProof.txt`와 `ZScope0001`부터 `ZScope06
 
 권한 없는 하위 폴더와 읽을 수 있는 형제 파일, Git 인덱스에 추가한 뒤 무시 규칙을 적용한 파일, 일반 파일 링크와 디렉터리 링크를 둔다. 검색 결과에서 읽을 수 있는 파일과 추적 파일 및 일반 파일 링크를 확인하고 각 결과의 미리보기 본문을 대조한다. 디렉터리 링크 아래의 결과와 무시된 미추적 파일은 제외돼야 한다. 잘못된 UTF-8 바이트가 있는 이름과 실제 U+FFFD 문자가 들어 있는 이름을 같은 폴더에 두고, 올바른 이름만 검색에 나타나 해당 본문을 여는지 확인한다.
 
-NTFS 검증과 같은 Alpha 및 Bravo 동명 파일 구조를 SSH Linux에 만든다. 본문 표식은 REMOTE FIRST PREVIEW PROOF와 REMOTE SECOND PREVIEW PROOF다. Git 저장소에 ScopeRemote.txt, .git 내부의 ScopeGit.txt, .gitignore가 무시하는 ScopeIgnored.txt, 외부 디렉터리 심볼릭 링크 아래의 ScopeLink.txt를 둔다. 연결된 Linux space에서 터미널을 포커스하고 windows-file-search.ps1을 -Remote로 실행한다.
+NTFS 검증과 같은 Alpha 및 Bravo 동명 파일 구조를 SSH Linux에 만든다. 본문 표식은 REMOTE FIRST PREVIEW PROOF와 REMOTE SECOND PREVIEW PROOF다. Git 저장소에 ScopeRemote.txt, .git 내부의 ScopeGit.txt, .gitignore가 무시하는 ScopeIgnored.txt, 외부 디렉터리 심볼릭 링크 아래의 ScopeLink.txt(본문 EXTERNAL SCOPE LINK PROOF)를 둔다. 연결된 Linux space에서 터미널을 포커스하고 windows-file-search.ps1을 -Remote로 실행한다.
 
 지연 검증에는 루프백으로 내보낸 SSH 포트와 별도 Herdr 머신을 사용한다. ssh-delay-relay.py에 빈 제어 폴더와 SSH 포트를 넘긴다. 생성된 port 파일의 루프백 포트를 별도 머신의 SSH 접속 포트로 사용하고, 기존 게스트의 호스트 키를 검증한다. 지연용 SSH space가 활성화된 상태에서 windows-file-search.ps1에 -SwitchToSpace로 NTFS space ID, -DelayControlDirectory로 제어 폴더, -RelayObserverMachine으로 같은 게스트에 직접 연결한 관측용 Herdr 머신 이름을 넘긴다. NTFS 루트에는 본문이 LOCAL SCOPE PROOF인 build/ScopeBuild.txt가 있어야 한다. 테스트는 수신 패킷 보류, 원격 검색 중 표시, 같은 검색창에서 NTFS로 전환, 원격 목록 작성 확인, 패킷 재개와 목록 정리, NTFS 본문 확인을 순서대로 수행한다. 제어 표식을 매번 초기화하고 테스트가 실패해도 hold를 제거한다.
 
@@ -381,7 +381,7 @@ NTFS와 SSH Git 트리의 각 루트에 MeasureNeedleA.txt와 RefreshProof.txt�
 
 격리 SSH 계정에 Git으로 초기화한 `~/bridge-proof`를 준비한다. `Alpha/BridgeWatchProof.txt`와 본문이 `LatestBridgeProof`인 `LatestProof.txt`를 둔다. 원격 터미널을 연 뒤 2378×1526 네이티브 캡처에서 오른쪽 Files 패널을 표시한다. 각 실행 전 `~/bridge-gates`의 표식과 `Alpha/PressureWatchProof.txt`를 초기화한다.
 
-- `-SshBridgeRegression cleanup -SshBridgeMachine <머신>`에는 격리 계정의 `split` 실행기를 사용한다. 실행기는 실제 GNU split이 `/tmp/.swifttree-search-*/chunk-*`를 생성한 뒤 그 디렉터리의 절대 경로를 `~/bridge-gates/split-ready`에 기록하고 `release-split`을 기다린다. Ctrl+P를 Esc로 닫고 보류를 풀면 해당 디렉터리 전체가 사라져야 한다.
+- `-SshBridgeRegression cleanup -SshBridgeMachine <머신>`에는 격리 계정의 `split` 실행기를 사용한다. 실행기는 실제 GNU split이 `/tmp/.herdr-swifttree-list-*/chunk-*`를 생성한 뒤 그 디렉터리의 절대 경로를 `~/bridge-gates/split-ready`에 기록하고 `release-split`을 기다린다. Ctrl+P를 Esc로 닫고 보류를 풀면 해당 디렉터리 전체가 사라져야 한다.
 - `-SshBridgeRegression concurrency -SshBridgeMachine <머신>`에는 `holdneedle1`, `holdneedle2`, `holdneedle3` 인자가 들어온 `rg` 호출에만 적용되는 실행기를 사용한다. `~/bridge-gates/<검색어>`에 실행기의 PID를 쓰고 `release-rg`를 기다린 뒤 실제 `rg`에 인자를 전달한다. 세 검색이 실제로 시작된 뒤에도 열린 폴더에 만든 `PressureWatchProof.txt`가 나타나고, 세 번째 검색을 풀기 전에 입력한 `latestbridgeproof`가 결과를 표시해야 한다. 대체된 세 실행기의 PID도 모두 종료됐는지 확인한다.
 
 Windows 프로세스 시작 이벤트를 수집할 때는 이미 상주 연결이 준비된 뒤 두 시나리오의 시작과 끝을 기록한다. 격리 Herdr 창 또는 SwiftTree 작업자에서 시작한 `hc.exe`, `herdr-core.exe`, `ssh.exe`를 확인한다. Herdr 기본 사이드바의 머신 목록 조회와 Herdr의 Git 브랜치 조회는 명령줄과 부모 PID로 식별한다. 검증 후 격리 계정의 실행기를 제거한다.

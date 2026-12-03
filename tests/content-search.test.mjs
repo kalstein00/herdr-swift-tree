@@ -52,9 +52,31 @@ test("a remote pipeline failure cannot be reported as ripgrep's successful zero-
     /head: invalid option/);
 });
 
+test("content search includes hidden and linked files by default and completes through a loop", async () => {
+  const linked = path.replace("Solo.txt", "alias/Solo.txt");
+  const end = JSON.stringify({ type: "end", data: { path: { text: linked } } });
+  const exec = async (_program, args) => {
+    assert.ok(args.includes("--hidden"));
+    assert.ok(args.includes("--follow"));
+    assert.ok(args.includes("--no-require-git"));
+    return { code: 2, stdout: match.replace(path, linked) + end + '\n{"type":"summary"}\n',
+      stderr: "rg: File system loop found: /workspace/loop points to an ancestor /workspace\n" };
+  };
+  const result = await searchContents(exec, { folder }, "needle");
+  assert.equal(result.partial, false);
+  assert.deepEqual(result.files.map(file => file.relative), ["alias/Solo.txt"]);
+});
+
+test("a directory loop does not hide a genuine content search failure", async () => {
+  const exec = async () => ({ code: 2, stdout: '{"type":"summary"}\n', stderr:
+    "rg: File system loop found: /workspace/loop points to an ancestor /workspace\n" +
+    "rg: /workspace/locked: Permission denied (os error 13)\n" });
+  await assert.rejects(searchContents(exec, { folder }, "needle"), /Permission denied/);
+});
+
 test("publishes a verified remote file before the producer finishes and omits a late binary file", async () => {
   const root = { folder, machine: "remote" };
-  const directory = "/tmp/swifttree-content-AbC012xYz9";
+  const directory = "/tmp/.herdr-swifttree-content-AbC012xYz9";
   const binary = path.replace("Solo", "Binary");
   const second = path.replace("Solo", "After");
   const end = (filename, binaryOffset = null) => JSON.stringify({
@@ -109,7 +131,7 @@ test("publishes a verified remote file before the producer finishes and omits a 
 });
 
 test("a remote page failure cancels the producer and removes temporary results", async () => {
-  const directory = "/tmp/swifttree-content-AbC012xYz9";
+  const directory = "/tmp/.herdr-swifttree-content-AbC012xYz9";
   const producer = Promise.withResolvers();
   const operations = [];
   const access = {
@@ -137,7 +159,7 @@ test("a remote page failure cancels the producer and removes temporary results",
 });
 
 test("a retired local search signals its producer before removing the results file", async () => {
-  const directory = "/tmp/swifttree-content-AbC012xYz9";
+  const directory = "/tmp/.herdr-swifttree-content-AbC012xYz9";
   const launch = Promise.withResolvers();
   const effects = [];
   let current = true;
@@ -165,7 +187,7 @@ test("a retired local search signals its producer before removing the results fi
 });
 
 test("a failed local status read requests cancellation before cleanup", async () => {
-  const directory = "/tmp/swifttree-content-AbC012xYz9";
+  const directory = "/tmp/.herdr-swifttree-content-AbC012xYz9";
   const effects = [];
   const access = {
     async exec(name, args) {
@@ -185,7 +207,7 @@ test("a failed local status read requests cancellation before cleanup", async ()
 });
 
 test("a Linux local search reads a verified row before the background producer exits", async () => {
-  const directory = "/tmp/swifttree-content-AbC012xYz9";
+  const directory = "/tmp/.herdr-swifttree-content-AbC012xYz9";
   const first = Buffer.from(match + JSON.stringify({ type: "end", data: { path: { text: path } } }) + "\n");
   let snapshot = first;
   let released = false;
@@ -214,7 +236,7 @@ test("a Linux local search reads a verified row before the background producer e
 });
 
 test("replacing a local query also cancels an in-progress binary verification", async () => {
-  const directories = ["/tmp/swifttree-content-AbC012xYz9", "/tmp/swifttree-content-0123456789"];
+  const directories = ["/tmp/.herdr-swifttree-content-AbC012xYz9", "/tmp/.herdr-swifttree-content-0123456789"];
   const signals = [];
   let prepared = 0;
   let current = true;
@@ -243,7 +265,7 @@ test("replacing a local query also cancels an in-progress binary verification", 
 });
 
 test("local binary verification accepts only complete NUL-terminated paths", async () => {
-  const directories = ["/tmp/swifttree-content-AbC012xYz9", "/tmp/swifttree-content-0123456789"];
+  const directories = ["/tmp/.herdr-swifttree-content-AbC012xYz9", "/tmp/.herdr-swifttree-content-0123456789"];
   const other = path.replace("Solo", "Unconfirmed");
   let prepared = 0;
   const access = {
@@ -268,15 +290,15 @@ test("local binary verification accepts only complete NUL-terminated paths", asy
   assert.deepEqual(result.files.map(file => file.path), [path]);
 });
 
-test("scratch directories are excluded only under the actual POSIX scratch parent", async () => {
-  const directory = "/tmp/swifttree-content-AbC012xYz9";
-  for (const [root, expected] of [["/workspace", []], ["/", ["!/tmp/swifttree-content-??????????/"]],
-    ["/tmp", ["!/swifttree-content-??????????/"]]]) {
+test("reserved spool names are excluded through aliases without omitting ordinary folders", async () => {
+  const directory = "/tmp/.herdr-swifttree-content-AbC012xYz9";
+  for (const root of ["/workspace", "/", "/tmp"]) {
     const access = {
       async exec(_program, args) {
         if (args[2] === "swifttree-launch") {
           assert.equal(args[5], root);
-          assert.deepEqual(args.filter(arg => arg.includes("swifttree-content-????")), expected);
+          assert.equal(args.filter(arg => arg.startsWith("!.herdr-swifttree-")).length, 3);
+          assert.ok(!args.some(arg => arg.startsWith("!swifttree-content-")));
           return { code: 1, stdout: "", stderr: "fixture exits after checking arguments" };
         }
         return { code: 0, stdout: directory, stderr: "" };
@@ -292,7 +314,7 @@ test("scratch directories are excluded only under the actual POSIX scratch paren
 });
 
 test("large result pages yield before processing more records", async () => {
-  const directory = "/tmp/swifttree-content-AbC012xYz9";
+  const directory = "/tmp/.herdr-swifttree-content-AbC012xYz9";
   const records = match.repeat(80) + JSON.stringify({ type: "end", data: { path: { text: path } } }) +
     '\n{"type":"summary"}\n';
   const access = {

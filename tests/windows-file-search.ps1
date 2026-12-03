@@ -1,4 +1,4 @@
-﻿param(
+param(
     [Parameter(Mandatory)][int]$WindowProcessId,
     [Parameter(Mandatory)][string]$EvidenceDirectory,
     [string]$AlternateRoot,
@@ -273,11 +273,11 @@ if ($ContentSearch) {
 if ($ContentFilters) {
     $crop = @(1130, 52, 460, 580)
     $excluded = @('MatchHiddenIgnored.txt', 'GitIgnored.txt', 'Ignored.txt', 'RgIgnored.txt',
-        'MatchGit.txt', 'Outside.txt', 'Binary.txt')
+        'MatchGit.txt', 'Binary.txt')
     Send-HerdrKeys @('11+10+46', '11+41', '46', '49', '4c', '54', '45', '52', '50', '52', '4f', '4f', '46', '0d')
-    Assert-HerdrText 'content-search-default-filters' $crop @('Visible.txt') ($excluded + 'MatchHidden.txt')
+    Assert-HerdrText 'content-search-default-filters' $crop @('Visible.txt', 'MatchHidden.txt', 'Outside.txt') $excluded
     Send-HerdrKeys @('click=1370,280')
-    Assert-HerdrText 'content-search-hidden-filters' $crop @('MatchHidden.txt', 'Visible.txt') $excluded
+    Assert-HerdrText 'content-search-hidden-filters' $crop @('Visible.txt', 'Outside.txt') ($excluded + 'MatchHidden.txt')
     return
 }
 if ($ContentKeys) {
@@ -376,10 +376,10 @@ if ($ContentSsh) {
     Assert-HerdrText 'content-ssh-markdown' $preview @('Markdown', 'REMOTEMD', 'remote after')
 
     Send-HerdrKeys @('11+10+46','11+41','46','49','4c','54','45','52','50','52','4f','4f','46')
-    $excluded = @('HiddenIgnored.txt','GitIgnored.txt','Ignored.txt','RgIgnored.txt','Secret.txt','Outside.txt','Binary.txt')
-    Assert-HerdrText 'content-ssh-filters' $panel @('Visible.txt') ($excluded + '.Hidden.txt')
+    $excluded = @('HiddenIgnored.txt','GitIgnored.txt','Ignored.txt','RgIgnored.txt','Secret.txt','Binary.txt')
+    Assert-HerdrText 'content-ssh-filters' $panel @('Visible.txt','.Hidden.txt','Outside.txt') $excluded
     Send-HerdrKeys @('click=1360,257')
-    Assert-HerdrText 'content-ssh-hidden' $panel @('.Hidden.txt','Visible.txt') $excluded
+    Assert-HerdrText 'content-ssh-hidden' $panel @('Visible.txt','Outside.txt') ($excluded + '.Hidden.txt')
 
     Send-HerdrKeys @('11+10+46','11+41','53','43','4f','50','45','50','52','4f','4f','46')
     Assert-HerdrText 'content-ssh-original' $panel @('Same.txt')
@@ -395,7 +395,7 @@ if ($ContentSsh) {
     if ($LASTEXITCODE) { throw 'Could not restore SSH fixture.' }
     Send-HerdrKeys @('11+10+46')
     Assert-HerdrText 'content-ssh-restored' $panel @($machine,'Same.txt') @('ADeep.txt')
-    if ($AlternateRoot -notmatch '^/tmp/swifttree-content-35-[A-Za-z0-9]+/alt$') { throw 'Use the dedicated remote fixture path.' }
+    if ($AlternateRoot -notmatch '^/tmp/.herdr-swifttree-content-35-[A-Za-z0-9]+/alt$') { throw 'Use the dedicated remote fixture path.' }
     & hc send $terminalAddress "cd -- '$AlternateRoot'" | Out-Null
     if ($LASTEXITCODE) { throw 'Could not change SSH fixture folder.' }
     $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -454,7 +454,7 @@ if ($ContentSshDelay) {
     return
 }
 if ($ContentSshSuperseded) {
-    if ($terminalAddress -notmatch '/' -or $AlternateRoot -notmatch '^/tmp/swifttree-content-35-[A-Za-z0-9]+$') {
+    if ($terminalAddress -notmatch '/' -or $AlternateRoot -notmatch '^/tmp/.herdr-swifttree-content-35-[A-Za-z0-9]+$') {
         throw 'Specify the isolated SSH fixture and the remote delay control root.'
     }
     $machine = $terminalAddress.Split('/')[0]
@@ -580,11 +580,11 @@ if ($SwitchToSpace) {
         throw 'Provide the relay control directory and a direct SSH observer for the same guest.'
     }
     function Get-RemoteScopeChunks {
-        $probe = 'find /tmp -maxdepth 1 -type d -uid "$(id -u)" -name ".swifttree-search-*" -exec find {} -maxdepth 1 -type f -name chunk-00000000 -print \;'
+        $probe = 'find /tmp -maxdepth 1 -type d -uid "$(id -u)" -name ".herdr-swifttree-list-*" -exec find {} -maxdepth 1 -type f -name chunk-00000000 -print \;'
         $reply = hc exec --json --on $RelayObserverMachine -- sh -c $probe | ConvertFrom-Json
         if ($reply.code -ne 0) { throw 'Could not inspect the isolated remote scope.' }
         $paths = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($reply.stdout))
-        $paths -split '\n' | Where-Object { $_ -match '^/tmp/\.swifttree-search-\d{13}-[a-z0-9]+/chunk-00000000$' }
+        $paths -split '\n' | Where-Object { $_ -match '^/tmp/\.herdr-swifttree-list-\d{13}-[a-z0-9]+/chunk-00000000$' }
     }
     function Wait-RemoteLookupMarker([string]$Marker) {
         $deadline = [Diagnostics.Stopwatch]::StartNew()
@@ -695,8 +695,11 @@ Send-HerdrKeys @('click=515,155')
 Assert-HerdrText 'search-click-preview' @(1130, 550, 450, 230) @($firstBody) @($secondBody)
 if ($Remote) {
     Send-HerdrKeys @('11+50', '53', '43', '4f', '50', '45')
-    Assert-HerdrText 'search-scope' @(410, 80, 780, 240) @('ScopeRemote.txt') @('ScopeGit.txt', 'ScopeLink.txt', 'ScopeIgnored.txt')
-    foreach ($name in 'ScopeGit', 'ScopeLink', 'ScopeIgnored') {
+    Assert-HerdrText 'search-scope' @(410, 80, 780, 240) @('ScopeRemote.txt', 'ScopeLink.txt') @('ScopeGit.txt', 'ScopeIgnored.txt')
+    Send-HerdrKeys @('11+41', '53', '43', '4f', '50', '45', '4c', '49', '4e', '4b', '28', '0d')
+    Assert-HerdrText 'search-scope-link-preview' @(1130, 550, 450, 230) @('EXTERNAL SCOPE LINK PROOF')
+    Open-HerdrSearch
+    foreach ($name in 'ScopeGit', 'ScopeIgnored') {
         $keys = $name.ToUpperInvariant().ToCharArray() | ForEach-Object { '{0:x2}' -f [int]$_ }
         Send-HerdrKeys (@('11+41') + $keys)
         Assert-HerdrText "search-$name" @(410, 80, 780, 150) @($name, 'No matching files')
@@ -705,12 +708,13 @@ if ($Remote) {
 }
 if ($AlternateRoot) {
     Send-HerdrKeys @('11+50', '53', '43', '4f', '50', '45')
-    Assert-HerdrText 'search-scope' @(410, 80, 780, 240) @('ScopeBuild.txt') @('ScopeGit.txt', 'ScopeLink.txt')
+    Assert-HerdrText 'search-scope' @(410, 80, 780, 240) @('ScopeBuild.txt', 'ScopeLink.txt') @('ScopeGit.txt')
     Send-HerdrKeys @('47', '49', '54')
     Assert-HerdrText 'search-git-metadata' @(410, 80, 780, 150) @('scopegit', 'No matching files')
     Send-HerdrKeys @('11+41', '53', '43', '4f', '50', '45', '4c', '49', '4e', '4b')
-    Assert-HerdrText 'search-junction' @(410, 80, 780, 150) @('scopelink', 'No matching files')
-    Send-HerdrKeys @('1b', '11+43')
+    Assert-HerdrText 'search-junction' @(410, 80, 780, 150) @('scopelink', 'ScopeLink.txt')
+    Send-HerdrKeys @('28', '0d')
+    Assert-HerdrText 'search-junction-preview' @(1130, 550, 450, 230) @('EXTERNAL SCOPE LINK PROOF')
     $quotedRoot = (Resolve-Path -LiteralPath $AlternateRoot).Path.Replace("'", "''")
     hc send --force $terminalAddress "cd -LiteralPath '$quotedRoot'" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Cannot change directory in the fixture terminal.' }
