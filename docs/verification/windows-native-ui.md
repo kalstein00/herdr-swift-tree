@@ -247,6 +247,18 @@ uv run --isolated --python 3.13 --with pillow --with windows-capture --with winr
 
 같은 검증 경로로 C·C++ 소스와 헤더를 연다. C 헤더에는 본문 없는 함수 선언과 비교용 함수 포인터 변수를 둔다. C++ 헤더에는 생성자, 소멸자, 클래스가 다른 동명 메서드와 매개변수가 다른 오버로드를 준비한다. `--row-labels`로 클릭할 각 행의 이름을 확인하며, 구문 강조 때문에 OCR로 본문을 읽기 어려우면 `--entry`의 본문에 `-`를 지정해 줄 번호를 확인하고 본문을 캡처에서 직접 확인한다. 각 오버로드를 따로 선택해 같은 헤더의 서로 다른 원문 줄로 이동하는지 확인한다.
 
+#### 확대 미리보기 로딩 테마
+
+VS Code는 파일 모델을 불러오는 동안에도 워크벤치 테마의 에디터 배경을 사용한다. SwiftTree는 Windows 확대 창의 로딩 영역과 WebView2 초기 배경에 같은 원칙을 적용한다. [VS Code 에디터 배경](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/browser/parts/editor/editorPart.ts#L1114-L1119) · [파일 모델 준비](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/contrib/files/browser/editors/textFileEditor.ts#L96-L121)
+
+서로 다른 배경색과 글자색이 지정된 밝은 테마와 어두운 테마를 준비한다. 각 테마에서 파일을 선택해 하단에 본문을 표시한 뒤 다음 검사를 실행한다. `--expand`는 하단 **Expand** 버튼의 실제 좌표이며, 색은 Files 패널에서 확인한 6자리 RGB 값이다. Herdr 창이 기본 캡처 모니터에 없으면 `--monitor`로 해당 모니터 번호를 전달한다.
+
+```powershell
+uv run --isolated --python 3.13 --with pillow --with opencv-python --with windows-capture --with winrt-Windows.Media.Ocr --with winrt-Windows.Graphics.Imaging --with winrt-Windows.Storage --with winrt-Windows.Storage.Streams python -B tests/windows-preview-theme.py --app $app --window $handle --evidence (Join-Path $scratch 'preview-theme') --expand 1500 585 --background f3ead9 --foreground 1b1b1e --marker 'LOCAL THEME PROOF' --trace $env:SWIFTTREE_PREVIEW_TRACE
+```
+
+첫 로딩 캡처와 본문 표식을 확인한다. Esc로 닫고 테마를 바꾼 뒤 같은 프로필에서 반복하여 HWND와 추적의 호스트 PID가 같은지 확인한다. 호스트 추적의 `theme/` 이벤트는 창 표시 전에 WebView2에 설정한 배경색과 상태 레이블 글자색을 기록한다. SSH에서는 지연 릴레이를 사용하고 `--delay-control`로 읽기 응답을 보류해 첫 로딩 프레임을 캡처한다. 로컬의 본문 전환만 확인할 때는 `--allow-fast-open`을 사용한다. Windows 파일 읽기 오류는 하단 본문이 열린 뒤 합성 파일을 배타적으로 잠가 재현한다. `--error --marker 'Preview unavailable'`으로 오류 메시지와 배경 및 글자색을 확인한다.
+
 #### Markdown 확대 미리보기
 
 헤딩, 목록, 표, 코드 펜스, Mermaid, 인라인·블록 수식과 문서 하단 헤딩을 가리키는 참조 링크가 들어 있는 `.md`를 준비한다. 다른 제목을 가진 `.markdown`과 일반 `.txt`도 같은 루트에 둔다.

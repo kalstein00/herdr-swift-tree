@@ -1,5 +1,5 @@
 import { connectWindowsService, readWindowsMessages } from "./windows-watch-connection.js";
-import { appHome, exec } from "herdr";
+import { appHome, exec, theme } from "herdr";
 import { windowsHelperPath } from "./windows-directory.js";
 
 export async function warmWindowsPreview(cx) {
@@ -81,7 +81,8 @@ export function createWindowsPreview(cx) {
       return request({ ...file, action: "read-match" }, current);
     },
     open(file, current) {
-      return request({ action: "open", name: file.name, path: file.path, version: file.version,
+      const { background, foreground } = theme();
+      return request({ action: "open", name: file.name, path: file.path, version: file.version, background, foreground,
         prefixHash: file.prefixHash, machine: file.machine, resourceRoot: file.resourceRoot, paged: file.paged }, current);
     },
     hide() {

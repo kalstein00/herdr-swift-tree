@@ -17,6 +17,8 @@ internal sealed class SwiftTreePreviewHost : Form
 {
     private const string WebHost = "swifttree-preview.example";
     private const string PageAddress = "https://" + WebHost + "/index.html";
+    private const int DwmCloak = 13;
+    private static readonly Color DefaultPreviewBackground = Color.FromArgb(25, 28, 34);
     private readonly Process ownerProcess;
     private readonly string registry;
     private readonly string build;
@@ -49,7 +51,7 @@ internal sealed class SwiftTreePreviewHost : Form
         MinimizeBox = false;
         ShowInTaskbar = false;
         KeyPreview = true;
-        BackColor = Color.FromArgb(25, 28, 34);
+        BackColor = DefaultPreviewBackground;
         status.BackColor = BackColor;
         status.ForeColor = Color.White;
         web.DefaultBackgroundColor = BackColor;
@@ -404,17 +406,47 @@ if (window !== top && parent === top && location.hostname.endsWith('.swifttree-d
         opened = request;
         RetireHtml();
         ++generation;
+        BackColor = PreviewColor(request.background, DefaultPreviewBackground);
+        status.BackColor = BackColor;
+        status.ForeColor = PreviewColor(request.foreground, Color.White);
+        web.DefaultBackgroundColor = BackColor;
+        Trace("theme/" + (web.DefaultBackgroundColor.ToArgb() & 0xffffff).ToString("x6", CultureInfo.InvariantCulture)
+            + "/" + (status.ForeColor.ToArgb() & 0xffffff).ToString("x6", CultureInfo.InvariantCulture));
         Trace(ready ? "show/ready" : "show/warming");
         ShowStatus(unavailable ? "Could not start the WebView2 preview." : "Loading preview…");
         Text = "SwiftTree expanded preview — " + request.name;
         if (needsShow)
         {
-            Show(new OwnerHandle(ownerWindow));
+            // Paint the WinForms controls before DWM can compose the client.
+            int cloak = 1;
+            bool cloaked = DwmSetWindowAttribute(Handle, DwmCloak, ref cloak, sizeof(int)) == 0;
+            try
+            {
+                Show(new OwnerHandle(ownerWindow));
+                Refresh();
+            }
+            finally
+            {
+                if (cloaked)
+                {
+                    cloak = 0;
+                    DwmSetWindowAttribute(Handle, DwmCloak, ref cloak, sizeof(int));
+                }
+            }
             EnableWindow(ownerWindow, false);
             Activate();
         }
         if (ready) StartDocument(request, generation);
         return true;
+    }
+
+    private static Color PreviewColor(string value, Color fallback)
+    {
+        int rgb;
+        return value != null && value.Length == 7 && value[0] == '#' &&
+            Int32.TryParse(value.Substring(1), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out rgb)
+            ? Color.FromArgb(unchecked((int)0xff000000) | rgb)
+            : fallback;
     }
 
     private async void StartDocument(Request request, int revision)
@@ -629,6 +661,8 @@ if (window !== top && parent === top && location.hostname.endsWith('.swifttree-d
     private sealed class Request
     {
         public string action { get; set; }
+        public string background { get; set; }
+        public string foreground { get; set; }
         public int id { get; set; }
         public int line { get; set; }
         public int offset { get; set; }
@@ -660,6 +694,7 @@ if (window !== top && parent === top && location.hostname.endsWith('.swifttree-d
 
     [StructLayout(LayoutKind.Sequential)]
     private struct WindowRect { public int Left, Top, Right, Bottom; }
+    [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
     [DllImport("user32.dll")] private static extern bool SetProcessDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);

@@ -83,6 +83,8 @@ Drag the horizontal divider above the preview up to make the preview taller or d
 
 Select **Expand** to open the current file from its first line in the center of the Herdr window. Local and SSH files can be read to the end, including files over 1 MiB. **Source** mode has line numbers and syntax highlighting for supported languages, with text selection and copying. Press `Ctrl+F` to search or `Ctrl+End` to jump to the end. Press `Esc` or select **×** to return to the previous inline preview position. Reopen the file from Files to load its current contents after a remote reconnect or a change during reading.
 
+On Windows, the expanded preview uses the Files panel’s background and text colors for loading and file read errors. It reads the current Herdr **Theme** each time it opens.
+
 ![Expanded garden.js preview with line numbers and syntax highlighting](docs/screenshots/expanded-source.png)
 
 The expanded preview shows source with line numbers and syntax highlighting.
